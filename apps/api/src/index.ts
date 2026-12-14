@@ -6,6 +6,7 @@ import { agentRunRequestSchema } from "@ama/shared";
 import { createAgentRunner } from "@ama/integrations";
 import { z } from "zod";
 import { runDueAutoRuns } from "./lib/auto-run";
+import { failStalledGenerations } from "./lib/generation-sweep";
 import { publishDuePosts, refreshExpiringTokens } from "./lib/instagram-publish";
 import { createCanva, createRepo, type Bindings } from "./lib/env";
 import { accountRoutes } from "./routes/accounts";
@@ -206,8 +207,9 @@ export default {
   // Two crons (see wrangler.jsonc): hourly auto-run of ideas + content, and a 10-minute publisher
   // for due scheduled posts plus Instagram token refresh. They never share an invocation, so a
   // post can't be picked up twice.
-  // Post generation jobs (see runInBackground in routes/creation.ts). One job per invocation; generation
-  // records its own failures on the post, so a message is always acked (a retry would pay for it twice).
+  // Post generation jobs (see enqueueGeneration in routes/creation.ts). One job per invocation; generation
+  // records its own failures on the post, so a finished job is always acked. Only an invocation the runtime
+  // cuts off (CPU, memory, time) goes unacked, and the queue runs it again (max_retries in wrangler.jsonc).
   async queue(batch: MessageBatch<GenerationJob>, env: Bindings) {
     for (const message of batch.messages) {
       await runGenerationJob(env, message.body);
@@ -223,6 +225,9 @@ export default {
             console.error(`publish failed for ${r.postId}: ${r.error}`);
           }
           await refreshExpiringTokens(env, now);
+          for (const postId of await failStalledGenerations(env, now)) {
+            console.error(`generation stalled for ${postId}: marked failed`);
+          }
         })()
       );
       return;
