@@ -47,6 +47,7 @@ export function DesignPage() {
           <div className="stack gap-24">
             <DesignActivity
               busy={busy}
+              canvaSending={state.canvaSending}
               canvaWait={state.canvaWait}
               canvaSecondsLeft={state.canvaSecondsLeft}
               onSendNow={(templateId) => void state.sendToCanva(templateId)}
