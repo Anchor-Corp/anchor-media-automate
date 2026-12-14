@@ -31,6 +31,7 @@ import {
   type DesignBackground,
   getAccountDesign,
   sendTemplateToCanva,
+  finalizeTemplateFromCanva,
   saveAccountDesignNotes,
   saveAccountStructure,
   type AccountDesignView
@@ -40,7 +41,7 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-export type DesignBusy = "ai-mode" | "ai-samples" | "canva" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
+export type DesignBusy = "ai-mode" | "ai-samples" | "canva" | "canva-finalize" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
 
 /** A saved reference screenshot and the page of the carousel it shows (null = not said). */
 export type SavedReference = { name: string; page: number | null; url: string };
@@ -269,6 +270,23 @@ export function useAccountDesign(accountId: string) {
         return true;
       } catch (error) {
         notify(errorText(error, "Canvaに送れませんでした"));
+        return false;
+      } finally {
+        setBusy(null);
+      }
+    },
+    /** Make a template show what is in Canva now (after the owner edited it there). */
+    finalizeFromCanva: async (templateId: string): Promise<boolean> => {
+      setBusy("canva-finalize");
+      try {
+        const { design: next, items } = await finalizeTemplateFromCanva(accountId, templateId);
+        setDesign(next);
+        setAiSampleEntries(items);
+        setAiSampleRevision((revision) => revision + 1);
+        notify("Canvaの内容でテンプレートを確定しました");
+        return true;
+      } catch (error) {
+        notify(errorText(error, "Canvaの内容を取り込めませんでした"));
         return false;
       } finally {
         setBusy(null);

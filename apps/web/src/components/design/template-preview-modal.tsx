@@ -14,6 +14,8 @@ interface TemplatePreviewModalProps {
   /** The AI design mode is on: pages can be drawn by the image model. */
   aiOn: boolean;
   busy: boolean;
+  /** What the design page is busy with. */
+  busyKind?: string | null;
   backgrounds?: BackgroundUrls;
   aiSamples: AiSampleUrls;
   /** The AI samples being drawn right now. */
@@ -22,14 +24,17 @@ interface TemplatePreviewModalProps {
   onDrawSample: (templateId: string, pages?: number[], force?: boolean) => Promise<boolean>;
   /** Send the drawn pages to Canva again (a new design). */
   onSendToCanva: (templateId: string) => Promise<boolean>;
+  /** Show what is in Canva now (after hand edits there). */
+  onFinalize: (templateId: string) => Promise<boolean>;
   onClose: () => void;
 }
 
 /** Every page of a saved template, with the buttons that draw its pages with the AI. */
-export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds, aiSamples, aiDrawing, onDrawSample, onSendToCanva, onClose }: TemplatePreviewModalProps) {
+export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds, aiSamples, aiDrawing, busyKind, onDrawSample, onSendToCanva, onFinalize, onClose }: TemplatePreviewModalProps) {
   const spec = ensureReadable(designSpecSchema.parse(template.spec));
   const pages = template.structure.map((_, index) => index + 1);
   const drawing = aiDrawing?.scope === template.id;
+  const finalizing = busyKind === "canva-finalize";
   const hasSamples = aiOn && pages.some((page) => aiSamples[template.id]?.[page]);
   const drawingPage = (page: number) => drawing && (aiDrawing!.pages.length === 0 || aiDrawing!.pages.includes(page));
 
@@ -44,7 +49,12 @@ export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds
           <button className="btn outline" onClick={onClose}>閉じる</button>
           {aiOn && hasSamples ? (
             template.canva ? (
-              <a className="btn outline" href={template.canva.editUrl} target="_blank" rel="noreferrer">Canvaで開く</a>
+              <>
+                <a className="btn outline" href={template.canva.editUrl} target="_blank" rel="noreferrer">Canvaで開く</a>
+                <button className="btn outline" disabled={busy} title="Canvaで手直しした内容をこのテンプレートのページとして確定します(投稿もこの内容を参考に作ります)" onClick={() => void onFinalize(template.id)}>
+                  {finalizing ? <><Spinner />取り込み中…</> : template.canva.finalizedAt ? "Canvaの内容で更新" : "Canvaの内容で確定"}
+                </button>
+              </>
             ) : (
               <button className="btn outline" disabled={busy} onClick={() => void onSendToCanva(template.id)}>Canvaに送る</button>
             )
