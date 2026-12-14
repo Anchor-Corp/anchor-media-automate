@@ -4,6 +4,7 @@ import { canvaDeckPlan, canvaPageNumbers, parseAiPageFile } from "@ama/renderer"
 import { updateTemplate, type Account, type DesignTemplate, type TemplateCanva } from "@ama/shared";
 import type { TemplateRef } from "./ai-pages";
 import { copyAiSamples, sampleKey } from "./ai-samples";
+import { clearCanvaProgress, loadCanvaProgress, saveCanvaProgress } from "./canva-progress";
 import { LIVE_SCOPE, sampleFolder } from "./sample-keys";
 
 /**
@@ -59,8 +60,28 @@ export async function pushTemplateToCanva(input: PushToCanvaInput): Promise<Temp
   if (plan.pages.length === 0) return null;
 
   // Canva splits each picture into its text, objects and background (Magic Layers), so the owner can edit the text there.
-  const images = plan.pages.map((page) => ({ name: `${template.name} ${page}`, bytes: pictures.get(page)!.bytes }));
-  const { designId, editUrl } = await input.canva.editableDesignFromImages({ title: template.name, images });
+  // Pages converted by an earlier push that stopped part way are reused, so only the rest use Canva's AI allowance.
+  const { bucket, account, templateId } = input;
+  let progress = await loadCanvaProgress(bucket, account.id, templateId);
+  const hashes = plan.pages.map((page) => bytesHash(pictures.get(page)!.bytes));
+  const images = plan.pages.map((page, index) => ({ name: `${template.name} ${page}`, bytes: pictures.get(page)!.bytes, designId: progress[hashes[index]!] }));
+  let merged;
+  try {
+    merged = await input.canva.editableDesignFromImages({
+      title: template.name,
+      images,
+      onConverted: async (index, converted) => {
+        progress = { ...progress, [hashes[index]!]: converted.designId };
+        await saveCanvaProgress(bucket, account.id, templateId, progress);
+      }
+    });
+  } catch (error) {
+    // A merge that fails may point at a design the owner deleted in Canva: start over next time.
+    if (error instanceof Error && error.message.startsWith("merge:")) await clearCanvaProgress(bucket, account.id, templateId);
+    throw error;
+  }
+  await clearCanvaProgress(bucket, account.id, templateId);
+  const { designId, editUrl } = merged;
   const canva: TemplateCanva = { designId, editUrl, pages: plan.pages, syncedAt: input.now };
   const next = updateTemplate(design, template.id, { canva }, input.now);
   if (next) await input.repo.updateAccountDesign(input.account.id, next);

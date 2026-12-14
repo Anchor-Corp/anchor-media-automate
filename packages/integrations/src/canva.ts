@@ -42,11 +42,18 @@ export interface CanvaClient {
    * One design with a page per picture (in the given order) in which the text, objects and background of each
    * picture are separate, editable elements (Canva's Magic Layers). Uses the account's Canva AI credits, one per picture.
    */
-  editableDesignFromImages(input: { title: string; images: readonly CanvaPicture[] }): Promise<CanvaDraftDesign>;
+  editableDesignFromImages(input: EditableDesignInput): Promise<CanvaDraftDesign>;
 }
 
-/** A flat page picture (PNG or JPEG bytes) to make editable. */
-export type CanvaPicture = { name: string; bytes: Uint8Array };
+/** A flat page picture (PNG or JPEG bytes) to make editable. `designId`: it was converted before, so that design is reused. */
+export type CanvaPicture = { name: string; bytes: Uint8Array; designId?: string };
+
+export type EditableDesignInput = {
+  title: string;
+  images: readonly CanvaPicture[];
+  /** Called as soon as a picture is converted (with its index), so a later failure does not lose it. */
+  onConverted?: (index: number, design: CanvaDraftDesign) => Promise<void>;
+};
 
 export type CanvaDraftDesign = { designId: string; editUrl: string };
 
@@ -73,10 +80,12 @@ export async function resolveCanvaDesignId(
 /** Canva cuts longer asset names and design titles. */
 const CANVA_ASSET_NAME_MAX_CHARS = 50;
 const CANVA_MERGED_TITLE_MAX_CHARS = 255;
-/** Layer separations running at the same time (Canva refuses a burst). */
-const LAYER_CONCURRENCY = 3;
+/** Pause between two layer separations: Canva stops a quick run of them with quota_exceeded. */
+const PAGE_GAP_MS = 15_000;
 const RATE_LIMIT_RETRIES = 3;
 const RATE_LIMIT_WAIT_MS = 10_000;
+/** Wait before starting a separation again after quota_exceeded / throttling. */
+const QUOTA_WAIT_MS = 30_000;
 
 export class MockCanvaClient implements CanvaClient {
   mode: "mock" = "mock";
@@ -93,7 +102,7 @@ export class MockCanvaClient implements CanvaClient {
     const designId = `design_${input.title.replace(/\W+/g, "_")}`;
     return { designId, editUrl: `https://www.canva.com/design/${designId}/edit` };
   }
-  async editableDesignFromImages(input: { title: string; images: readonly CanvaPicture[] }) {
+  async editableDesignFromImages(input: EditableDesignInput) {
     const designId = `design_${input.title.replace(/\W+/g, "_")}`;
     return { designId, editUrl: `https://www.canva.com/design/${designId}/edit` };
   }
@@ -158,20 +167,6 @@ function designOf(done: CanvaDesignJob, what: string): CanvaDraftDesign {
   const design = done.job.result?.design;
   if (!design?.id) throw new Error(`Canva ${what} finished without a design id`);
   return { designId: design.id, editUrl: design.urls?.edit_url ?? `https://www.canva.com/design/${design.id}/edit` };
-}
-
-/** `run` over every item, at most `limit` at a time; results keep the order of `items`. */
-async function mapLimited<T, R>(items: readonly T[], limit: number, run: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await run(items[index]!, index);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
 }
 
 /** Canva rejects longer design titles. */
@@ -269,17 +264,27 @@ export class CanvaApiClient implements CanvaClient {
     };
   }
 
-  async editableDesignFromImages(input: { title: string; images: readonly CanvaPicture[] }): Promise<CanvaDraftDesign> {
+  async editableDesignFromImages(input: EditableDesignInput): Promise<CanvaDraftDesign> {
     if (input.images.length === 0) throw new Error("Canva: no pictures to make editable");
-    const designs = await mapLimited(input.images, LAYER_CONCURRENCY, async (picture, index) => {
+    const designs: CanvaDraftDesign[] = [];
+    let converted = 0;
+    for (const [index, picture] of input.images.entries()) {
+      if (picture.designId) {
+        designs.push({ designId: picture.designId, editUrl: `https://www.canva.com/design/${picture.designId}/edit` });
+        continue;
+      }
+      // One at a time, with a pause: a quick run trips Canva's quota_exceeded.
+      if (converted++ > 0) await this.sleep(PAGE_GAP_MS);
       try {
-        return await this.separateLayers(picture);
+        const design = await this.separateLayers(picture);
+        designs.push(design);
+        await input.onConverted?.(index, design);
       } catch (error) {
         throw new Error(`Canva page ${index + 1}: ${error instanceof Error ? error.message : String(error)}`);
       }
-    });
+    }
     if (designs.length === 1) return designs[0]!;
-    return this.mergeDesigns(input.title, designs.map((design) => design.designId));
+    return this.step("merge", () => this.mergeDesigns(input.title, designs.map((design) => design.designId)));
   }
 
   /** Upload one picture and turn it into a design whose text and objects are separate layers. */
@@ -304,7 +309,7 @@ export class CanvaApiClient implements CanvaClient {
       } catch (error) {
         if (!(error instanceof CanvaJobError) || !RETRYABLE_JOB_CODES.has(error.code)) throw error;
         if (attempt >= RATE_LIMIT_RETRIES) throw new Error(`${error.message} (Canva AIの利用枠が上限に達している可能性があります。時間をおくか、Canvaのプランを確認してください)`);
-        await this.sleep(RATE_LIMIT_WAIT_MS);
+        await this.sleep(QUOTA_WAIT_MS);
       }
     }
   }
@@ -316,7 +321,7 @@ export class CanvaApiClient implements CanvaClient {
       title: Array.from(title).slice(0, CANVA_MERGED_TITLE_MAX_CHARS).join("") || "design",
       operations: designIds.map((designId) => ({ type: "insert_pages", source: { type: "design", design_id: designId } }))
     });
-    return designOf(await this.step("merge", () => this.poll(`/merges/${started.job.id}`, started)), "merge");
+    return designOf(await this.poll(`/merges/${started.job.id}`, started), "merge");
   }
 
   /** Say which step of the pipeline a failed job belonged to. */
