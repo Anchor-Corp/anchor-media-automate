@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SlideRole } from "@ama/shared";
 import { useWorkspace } from "../workspace-context";
+import { useCanvaRetry } from "./use-canva-retry";
 import { MAX_SCREENSHOTS, toScreenshotWithPalette } from "../../lib/screenshots";
 import {
   addDesignReference,
@@ -30,7 +31,6 @@ import {
   setDesignReferencePage,
   type DesignBackground,
   getAccountDesign,
-  sendTemplateToCanva,
   finalizeTemplateFromCanva,
   saveAccountDesignNotes,
   saveAccountStructure,
@@ -70,6 +70,8 @@ export function useAccountDesign(accountId: string) {
   const [referenceNote, setReferenceNote] = useState("");
   const [structure, setStructure] = useState<SlideRole[]>([]);
   const [busy, setBusy] = useState<DesignBusy>(null);
+  /** Canva pushes, sent again every 2 minutes while Canva's AI allowance is used up. */
+  const canva = useCanvaRetry({ accountId, notify, onSent: setDesign });
   /** Which AI samples are being drawn (scope and pages; no pages = the default set) and which template is being applied. */
   const [aiDrawing, setAiDrawing] = useState<{ scope: string; pages: readonly number[] } | null>(null);
   const [applyingId, setApplyingId] = useState<string | null>(null);
@@ -176,14 +178,16 @@ export function useAccountDesign(accountId: string) {
       setBusy("ai-samples");
       setAiDrawing({ scope, pages: pages ?? [] });
       try {
-        const { items, costUsd, warnings, canva } = await generateAiSamples(accountId, scope, pages, force);
+        const { items, costUsd, warnings, canva: sent, canvaPaused } = await generateAiSamples(accountId, scope, pages, force);
         setAiSampleEntries(items);
         setAiSampleRevision((revision) => revision + 1);
         // The template's pages were sent to Canva: show its link.
-        if (canva) await getAccountDesign(accountId).then(({ design: loaded }) => setDesign(loaded)).catch(() => undefined);
+        if (sent) await getAccountDesign(accountId).then(({ design: loaded }) => setDesign(loaded)).catch(() => undefined);
+        // Canva's AI allowance ran out part way: the rest is sent on its own after the wait.
+        if (canvaPaused) canva.pause(scope, canvaPaused);
         const problems = warnings.filter((warning) => !warning.startsWith("Canva:")).length;
         const canvaProblem = warnings.find((warning) => warning.startsWith("Canva:"));
-        notify(`AIでサンプルを描きました(約$${costUsd.toFixed(2)})${canva ? "。Canvaにも送りました" : ""}${problems > 0 ? `。文字が崩れたページがあるかもしれません(${problems}件)` : ""}${canvaProblem ? `。${canvaProblem}` : ""}`);
+        notify(`AIでサンプルを描きました(約$${costUsd.toFixed(2)})${sent ? "。Canvaにも送りました" : canvaPaused ? `。Canvaには${canvaPaused.total}ページ中${canvaPaused.done}ページまで送りました(AI利用枠の上限のため、2分おきに続きを送ります)` : ""}${problems > 0 ? `。文字が崩れたページがあるかもしれません(${problems}件)` : ""}${canvaProblem ? `。${canvaProblem}` : ""}`);
         return true;
       } catch (error) {
         notify(errorText(error, "AIサンプルを描けませんでした"));
@@ -193,7 +197,7 @@ export function useAccountDesign(accountId: string) {
         setBusy(null);
       }
     },
-    [accountId, notify]
+    [accountId, notify, canva.pause]
   );
 
   const adopt = useCallback((next: AccountDesignView) => {
@@ -244,7 +248,8 @@ export function useAccountDesign(accountId: string) {
     setReferenceNote,
     structure,
     setStructure,
-    busy,
+    // A Canva push runs apart from the other work, so it can keep going while the owner does something else.
+    busy: busy ?? (canva.sending ? ("canva" as const) : null),
     aiDrawing,
     applyingId,
     /** Derive the look from the screenshots + guideline. */
@@ -260,21 +265,12 @@ export function useAccountDesign(accountId: string) {
     /** Sample page pictures drawn by the AI design mode, by scope and page. */
     aiSamples,
     drawAiSamples,
-    /** Send a template's drawn pages to Canva again. */
-    sendToCanva: async (templateId: string): Promise<boolean> => {
-      setBusy("canva");
-      try {
-        const { design: next } = await sendTemplateToCanva(accountId, templateId);
-        setDesign(next);
-        notify("Canvaにサンプルページを送りました");
-        return true;
-      } catch (error) {
-        notify(errorText(error, "Canvaに送れませんでした"));
-        return false;
-      } finally {
-        setBusy(null);
-      }
-    },
+    /** Send a template's drawn pages to Canva again (the rest follows every 2 minutes while the AI allowance is used up). */
+    sendToCanva: canva.send,
+    /** The Canva push waiting for Canva's AI allowance, with its countdown, and the actions on it. */
+    canvaWait: canva.wait,
+    canvaSecondsLeft: canva.secondsLeft,
+    cancelCanvaWait: canva.cancel,
     /** Make a template show what is in Canva now (after the owner edited it there). */
     finalizeFromCanva: async (templateId: string): Promise<boolean> => {
       setBusy("canva-finalize");

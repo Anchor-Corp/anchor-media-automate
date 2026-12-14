@@ -391,3 +391,4 @@ export * from "./deck-structure";
 export * from "./emphasis";
 export * from "./design-templates";
 export * from "./sample-fields";
+export * from "./canva-pause";

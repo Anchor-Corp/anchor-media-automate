@@ -1,9 +1,10 @@
 import type { Repository } from "@ama/db";
-import type { CanvaClient } from "@ama/integrations";
+import { isCanvaQuotaError, type CanvaClient } from "@ama/integrations";
 import { canvaDeckPlan, canvaPageNumbers, parseAiPageFile } from "@ama/renderer";
 import { updateTemplate, type Account, type DesignTemplate, type TemplateCanva } from "@ama/shared";
 import type { TemplateRef } from "./ai-pages";
 import { copyAiSamples, sampleKey } from "./ai-samples";
+import { clearCanvaProgress, loadCanvaProgress, saveCanvaProgress } from "./canva-progress";
 import { LIVE_SCOPE, sampleFolder } from "./sample-keys";
 
 /**
@@ -40,6 +41,20 @@ async function storedSamplePictures(bucket: R2Bucket, accountId: string, scope: 
   return pictures;
 }
 
+/** How long to wait before sending the rest after Canva's AI allowance ran out. */
+export const CANVA_RETRY_AFTER_SEC = 120;
+
+/** The push stopped at Canva's AI allowance; the pages before it are converted and kept for the next push. */
+export class CanvaPausedError extends Error {
+  constructor(
+    message: string,
+    readonly done: number,
+    readonly total: number
+  ) {
+    super(message);
+  }
+}
+
 export interface PushToCanvaInput {
   repo: Repository;
   bucket: R2Bucket;
@@ -59,8 +74,30 @@ export async function pushTemplateToCanva(input: PushToCanvaInput): Promise<Temp
   if (plan.pages.length === 0) return null;
 
   // Canva splits each picture into its text, objects and background (Magic Layers), so the owner can edit the text there.
-  const images = plan.pages.map((page) => ({ name: `${template.name} ${page}`, bytes: pictures.get(page)!.bytes }));
-  const { designId, editUrl } = await input.canva.editableDesignFromImages({ title: template.name, images });
+  // Pages converted by an earlier push that stopped part way are reused, so only the rest use Canva's AI allowance.
+  const { bucket, account, templateId } = input;
+  let progress = await loadCanvaProgress(bucket, account.id, templateId);
+  const hashes = plan.pages.map((page) => bytesHash(pictures.get(page)!.bytes));
+  const images = plan.pages.map((page, index) => ({ name: `${template.name} ${page}`, bytes: pictures.get(page)!.bytes, designId: progress[hashes[index]!] }));
+  let merged;
+  try {
+    merged = await input.canva.editableDesignFromImages({
+      title: template.name,
+      images,
+      onConverted: async (index, converted) => {
+        progress = { ...progress, [hashes[index]!]: converted.designId };
+        await saveCanvaProgress(bucket, account.id, templateId, progress);
+      }
+    });
+  } catch (error) {
+    if (isCanvaQuotaError(error)) throw new CanvaPausedError(error.message, hashes.filter((hash) => progress[hash]).length, hashes.length);
+    // Only a page design that is gone (deleted in Canva) makes the saved pages useless: then start over next time.
+    // Any other merge failure keeps them, so the next push merges again without spending the AI allowance.
+    if (error instanceof Error && error.message.startsWith("merge:") && error.message.includes("(404)")) await clearCanvaProgress(bucket, account.id, templateId);
+    throw error;
+  }
+  await clearCanvaProgress(bucket, account.id, templateId);
+  const { designId, editUrl } = merged;
   const canva: TemplateCanva = { designId, editUrl, pages: plan.pages, syncedAt: input.now };
   const next = updateTemplate(design, template.id, { canva }, input.now);
   if (next) await input.repo.updateAccountDesign(input.account.id, next);
