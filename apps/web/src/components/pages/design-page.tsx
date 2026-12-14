@@ -59,6 +59,7 @@ export function DesignPage() {
               backgrounds={state.backgrounds}
               aiSamples={state.aiSamples}
               applyingId={state.applyingId}
+              activity={state.templateActivity}
               onView={(template) => setViewingId(template.id)}
               onNew={() => setCreating(true)}
               onApply={async (templateId) => {
