@@ -25,7 +25,9 @@ interface CanvaRetryOptions {
  */
 export function useCanvaRetry({ accountId, notify, onSent }: CanvaRetryOptions) {
   const [wait, setWait] = useState<CanvaWait | null>(null);
-  const [sending, setSending] = useState(false);
+  /** The template being sent right now. */
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const sending = sendingId !== null;
   const [now, setNow] = useState(() => Date.now());
 
   /** Start waiting after a push stopped at the AI allowance. */
@@ -37,7 +39,7 @@ export function useCanvaRetry({ accountId, notify, onSent }: CanvaRetryOptions) 
 
   const send = useCallback(
     async (templateId: string): Promise<boolean> => {
-      setSending(true);
+      setSendingId(templateId);
       setWait(null);
       try {
         const { design } = await sendTemplateToCanva(accountId, templateId);
@@ -54,7 +56,7 @@ export function useCanvaRetry({ accountId, notify, onSent }: CanvaRetryOptions) 
         }
         return false;
       } finally {
-        setSending(false);
+        setSendingId(null);
       }
     },
     [accountId, notify, onSent, pause]
@@ -77,6 +79,7 @@ export function useCanvaRetry({ accountId, notify, onSent }: CanvaRetryOptions) 
   return {
     wait,
     sending,
+    sendingId,
     secondsLeft: wait ? Math.max(0, Math.ceil((wait.nextAt - now) / 1000)) : 0,
     send,
     pause,

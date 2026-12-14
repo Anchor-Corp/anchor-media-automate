@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SlideRole } from "@ama/shared";
 import { useWorkspace } from "../workspace-context";
+import { NEW_TEMPLATE_ID, templateActivityOf } from "./template-activity";
 import { useCanvaRetry } from "./use-canva-retry";
 import { MAX_SCREENSHOTS, toScreenshotWithPalette } from "../../lib/screenshots";
 import {
@@ -75,6 +76,17 @@ export function useAccountDesign(accountId: string) {
   /** Which AI samples are being drawn (scope and pages; no pages = the default set) and which template is being applied. */
   const [aiDrawing, setAiDrawing] = useState<{ scope: string; pages: readonly number[] } | null>(null);
   const [applyingId, setApplyingId] = useState<string | null>(null);
+  /** A template being created (id "new"), saved, remade, deleted or read back from Canva, with what is happening. */
+  const [templateTask, setTemplateTask] = useState<{ id: string; label: string } | null>(null);
+  /** Run work on one template while its card shows what is happening. */
+  const onTemplate = useCallback(async <T,>(id: string, label: string, task: () => Promise<T>): Promise<T> => {
+    setTemplateTask({ id, label });
+    try {
+      return await task();
+    } finally {
+      setTemplateTask(null);
+    }
+  }, []);
   const [referenceUrls, setReferenceUrls] = useState<ReadonlyArray<SavedReference>>([]);
 
   const loadReferences = useCallback(async () => {
@@ -252,6 +264,8 @@ export function useAccountDesign(accountId: string) {
     busy: busy ?? (canva.sending ? ("canva" as const) : null),
     aiDrawing,
     applyingId,
+    /** What is happening to each template right now (by template id; "new" is a template still being made). */
+    templateActivity: templateActivityOf({ templateTask, aiDrawing, applyingId, canvaSendingId: canva.sendingId, canvaWait: canva.wait }),
     /** Derive the look from the screenshots + guideline. */
     analyze: async (screenshots: readonly string[], screenshotPages: readonly number[] = []) => {
       const next = await run("analyze", () => analyzeAccountDesign(accountId, { screenshots: [...screenshots], screenshotPages: [...screenshotPages], guideline, referenceNote }), "デザインを作成しました。以降の投稿に反映されます", "デザインを作成できませんでした");
@@ -272,7 +286,7 @@ export function useAccountDesign(accountId: string) {
     canvaSecondsLeft: canva.secondsLeft,
     cancelCanvaWait: canva.cancel,
     /** Make a template show what is in Canva now (after the owner edited it there). */
-    finalizeFromCanva: async (templateId: string): Promise<boolean> => {
+    finalizeFromCanva: (templateId: string): Promise<boolean> => onTemplate(templateId, "Canvaから取り込み中…", async () => {
       setBusy("canva-finalize");
       try {
         const { design: next, items } = await finalizeTemplateFromCanva(accountId, templateId);
@@ -287,7 +301,7 @@ export function useAccountDesign(accountId: string) {
       } finally {
         setBusy(null);
       }
-    },
+    }),
     /** Background artwork per page role, as urls. */
     backgrounds,
     backgroundCount: backgroundEntries.length,
@@ -366,7 +380,7 @@ export function useAccountDesign(accountId: string) {
     /** Create a template (a copy of the live design, or a new one from the references and this form) without changing the live design. */
     createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: readonly SlideRole[]; numberAlign?: "left" | "center" | "right" }) => {
       const known = new Set(design?.templates.map((template) => template.id));
-      const next = await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした");
+      const next = await onTemplate(NEW_TEMPLATE_ID, "作成中…", () => run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした"));
       if (!next) return false;
       // With the AI design mode on, the template is shown as pages the image model drew (every page).
       const created = next.templates.find((template) => !known.has(template.id));
@@ -389,9 +403,9 @@ export function useAccountDesign(accountId: string) {
     },
     /** Edit a template (name, guideline, number side) or derive its look again from the edited guideline. */
     editTemplate: async (templateId: string, edit: DesignTemplateEdit) =>
-      (await run("template", () => editDesignTemplate(accountId, templateId, edit), edit.regenerate ? "ガイドラインに沿ってデザインを作り直しました" : "テンプレートを保存しました", "テンプレートを更新できませんでした")) !== null,
+      (await onTemplate(templateId, edit.regenerate ? "作り直し中…" : "保存中…", () => run("template", () => editDesignTemplate(accountId, templateId, edit), edit.regenerate ? "ガイドラインに沿ってデザインを作り直しました" : "テンプレートを保存しました", "テンプレートを更新できませんでした"))) !== null,
     deleteTemplate: async (templateId: string) =>
-      (await run("template", () => deleteDesignTemplate(accountId, templateId), "テンプレートを削除しました", "テンプレートを削除できませんでした")) !== null,
+      (await onTemplate(templateId, "削除中…", () => run("template", () => deleteDesignTemplate(accountId, templateId), "テンプレートを削除しました", "テンプレートを削除できませんでした"))) !== null,
     /** Infer the page structure from the screenshots. */
     analyzeStructure: async (screenshots: readonly string[]) =>
       (await run("structure", () => analyzeAccountStructure(accountId, [...screenshots]), "スライド構成を推定しました。必要なら調整してください", "構成を推定できませんでした")) !== null,
