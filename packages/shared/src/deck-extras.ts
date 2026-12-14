@@ -30,6 +30,21 @@ export const characterSchema = z.object({
 });
 export type CharacterSetting = z.infer<typeof characterSchema>;
 
+/**
+ * The template's sample pages as one multi-page Canva design: sent there when the AI draws the samples, edited by
+ * hand if the owner wants, and read back (as the reference) when posts are made. `pages` are the template page
+ * numbers the Canva pages stand for, in Canva's page order.
+ */
+export const templateCanvaSchema = z.object({
+  designId: z.string().min(1),
+  editUrl: z.string().min(1),
+  pages: z.array(z.number().int().min(1)).min(1),
+  syncedAt: z.string(),
+  /** When the owner finalized the Canva edits: the template's pages show what Canva had then. */
+  finalizedAt: z.string().optional()
+});
+export type TemplateCanva = z.infer<typeof templateCanvaSchema>;
+
 /** A named snapshot of a design the owner can try out, apply or delete (the spec is the renderer's DesignSpec, kept opaque here). */
 export const designTemplateSchema = z.object({
   id: z.string().min(1),
@@ -41,6 +56,7 @@ export const designTemplateSchema = z.object({
   guideline: z.string().max(4000).default(""),
   referenceNote: z.string().max(500).default(""),
   creativity: z.enum(["replica", "faithful", "balanced", "bold"]).optional(),
+  canva: templateCanvaSchema.optional(),
   createdAt: z.string()
 });
 export type DesignTemplate = z.infer<typeof designTemplateSchema>;

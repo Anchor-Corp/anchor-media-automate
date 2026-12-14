@@ -93,10 +93,13 @@ export function DesignPage() {
           handle={handle}
           aiOn={design.aiMode.enabled}
           busy={busy !== null}
+          busyKind={busy}
           backgrounds={state.backgrounds}
           aiSamples={state.aiSamples}
           aiDrawing={state.aiDrawing}
           onDrawSample={(templateId, pages, force) => state.drawAiSamples(templateId, pages, force)}
+          onSendToCanva={(templateId) => state.sendToCanva(templateId)}
+          onFinalize={(templateId) => state.finalizeFromCanva(templateId)}
           onClose={() => setViewingId(null)}
         />
       ) : null}

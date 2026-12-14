@@ -98,6 +98,7 @@ export interface TemplateEdit {
   creativity?: DesignTemplate["creativity"];
   spec?: Record<string, unknown>;
   summary?: string;
+  canva?: DesignTemplate["canva"];
 }
 
 /**
@@ -114,7 +115,8 @@ export function updateTemplate(design: AccountDesign, templateId: string, edit: 
     referenceNote: edit.referenceNote === undefined ? current.referenceNote : edit.referenceNote.trim(),
     creativity: edit.creativity ?? current.creativity,
     spec: edit.spec ?? current.spec,
-    summary: edit.summary ?? current.summary
+    summary: edit.summary ?? current.summary,
+    canva: edit.canva ?? current.canva
   };
   const live = design.activeTemplateId === templateId && edit.spec ? { spec: updated.spec, summary: updated.summary } : {};
   return {

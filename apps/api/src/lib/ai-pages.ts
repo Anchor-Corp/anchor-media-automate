@@ -70,6 +70,19 @@ export interface AiPagesInput {
    * first, so the page keeps its design and only the copy changes. Off for the samples themselves.
    */
   fromTemplate?: boolean;
+  /**
+   * The template's pages read back from its Canva design (hand edits included). When given, they are the
+   * approved template pages instead of the stored sample pictures.
+   */
+  templateRefs?: readonly TemplateRef[];
+}
+
+/** One approved template page, already loaded: `hash` changes whenever the picture does. */
+export interface TemplateRef {
+  page: number;
+  hash: string;
+  bytes: Uint8Array;
+  contentType: string;
 }
 
 export interface AiPagesResult {
@@ -150,19 +163,36 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
   const warnings: string[] = [];
   const results = new Map<number, { aiPage: AiPage; picture: string; costUsd: number }>();
 
-  // The approved template pages (the live design's AI samples), when posts are made from them.
-  const templatePages: Array<{ page: number; key: string; hash: string }> =
-    input.fromTemplate && design?.aiMode.fromTemplate
+  // The approved template pages: read back from the template's Canva design when there is one, else the live design's AI samples.
+  type TemplatePage = { page: number; hash: string; load: () => Promise<ReferenceImage | null> };
+  const fromRefs: TemplatePage[] = (input.templateRefs ?? []).map((ref) => ({
+    page: ref.page,
+    hash: `canva-${ref.hash}`,
+    load: async () => ({ bytes: ref.bytes, contentType: ref.contentType, name: "template.png" })
+  }));
+  const fromSamples: TemplatePage[] =
+    fromRefs.length === 0 && input.fromTemplate && design?.aiMode.fromTemplate
       ? await input.bucket
           .list({ prefix: sampleFolder(account.id, LIVE_SCOPE) })
           .then((listed) =>
-            listed.objects.flatMap((object) => {
+            listed.objects.flatMap((object): TemplatePage[] => {
               const parsed = parseAiPageFile(object.key.slice(sampleFolder(account.id, LIVE_SCOPE).length));
-              return parsed ? [{ page: parsed.page, key: object.key, hash: parsed.hash }] : [];
+              if (!parsed) return [];
+              return [
+                {
+                  page: parsed.page,
+                  hash: parsed.hash,
+                  load: async () => {
+                    const stored = await input.bucket.get(object.key).catch(() => null);
+                    return stored ? { bytes: new Uint8Array(await stored.arrayBuffer()), contentType: stored.httpMetadata?.contentType ?? "image/png", name: "template.png" } : null;
+                  }
+                }
+              ];
             })
           )
           .catch(() => [])
       : [];
+  const templatePages = fromRefs.length > 0 ? fromRefs : fromSamples;
 
   const pages = structure.map((role, index) => ({ role, page: index + 1 })).filter(({ page }) => !input.onlyPages || input.onlyPages.includes(page));
   const work = async ({ role, page }: { role: SlideRole; page: number }): Promise<void> => {
@@ -195,10 +225,7 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
       return;
     }
 
-    const templateObject = template ? await input.bucket.get(template.key).catch(() => null) : null;
-    const templateRef: ReferenceImage | null = templateObject
-      ? { bytes: new Uint8Array(await templateObject.arrayBuffer()), contentType: templateObject.httpMetadata?.contentType ?? "image/png", name: "template.png" }
-      : null;
+    const templateRef: ReferenceImage | null = template ? await template.load() : null;
     const references: ReferenceImage[] = styles.map((file) => ({ bytes: file.bytes, contentType: file.contentType, name: file.name }));
     const characterRef = characterId ? await assetReference(input.repo, input.bucket, characterId, "character.png") : null;
     const pictureRef = pictureId ? await assetReference(input.repo, input.bucket, pictureId, "picture.png") : null;
