@@ -10,8 +10,11 @@ import { AiModeSettings } from "../design/ai-mode-settings";
 import { CharacterSettings } from "../design/character-settings";
 import { DesignSummary, samplePagesFor } from "../design/design-summary";
 import { TemplateCreateModal } from "../design/template-create-modal";
+import { TemplatePreviewModal } from "../design/template-preview-modal";
+import { TemplateEditModal } from "../design/template-edit-modal";
 import { TemplateManager } from "../design/template-manager";
 import { useAccountDesign } from "../design/use-account-design";
+import type { DesignTemplateView } from "../../lib/api";
 import { useDataUrl } from "../design/use-data-url";
 
 /** The account's design: its saved templates first; a new one is made in a modal. */
@@ -21,6 +24,9 @@ export function DesignPage() {
   const state = useAccountDesign(activeAccountId);
   const { design, busy } = state;
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<DesignTemplateView | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const viewing = design?.templates.find((template) => template.id === viewingId) ?? null;
   const handle = account?.handle ?? "@account";
   const activeTemplate = design?.templates.find((template) => template.id === design.activeTemplateId);
   const characterSetting = design?.character;
@@ -44,9 +50,8 @@ export function DesignPage() {
               busy={busy !== null}
               backgrounds={state.backgrounds}
               aiSamples={state.aiSamples}
-              aiDrawing={state.aiDrawing}
               applyingId={state.applyingId}
-              onDrawSample={(templateId, pages) => state.drawAiSamples(templateId, pages)}
+              onView={(template) => setViewingId(template.id)}
               onNew={() => setCreating(true)}
               onApply={async (templateId) => {
                 const applied = await state.applyTemplate(templateId);
@@ -54,7 +59,7 @@ export function DesignPage() {
                 if (applied) requestAnimationFrame(() => document.getElementById("current-design")?.scrollIntoView({ behavior: "smooth", block: "start" }));
                 return applied;
               }}
-              onRename={state.renameTemplate}
+              onEdit={setEditing}
               onDelete={state.deleteTemplate}
             />
             <AiModeSettings aiMode={design.aiMode} disabled={busy !== null || !apiReady} onSave={state.saveAiMode} />
@@ -82,6 +87,20 @@ export function DesignPage() {
           </div>
         ) : null}
       </section>
+      {viewing && design ? (
+        <TemplatePreviewModal
+          template={viewing}
+          handle={handle}
+          aiOn={design.aiMode.enabled}
+          busy={busy !== null}
+          backgrounds={state.backgrounds}
+          aiSamples={state.aiSamples}
+          aiDrawing={state.aiDrawing}
+          onDrawSample={(templateId, pages, force) => state.drawAiSamples(templateId, pages, force)}
+          onClose={() => setViewingId(null)}
+        />
+      ) : null}
+      {editing ? <TemplateEditModal key={editing.id} state={state} template={editing} apiReady={apiReady} onClose={() => setEditing(null)} /> : null}
       {creating ? <TemplateCreateModal state={state} apiReady={apiReady} onClose={() => setCreating(false)} /> : null}
     </>
   );

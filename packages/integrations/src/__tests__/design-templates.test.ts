@@ -1,4 +1,4 @@
-import { accountDesignSchema, addTemplate, applyTemplate, removeTemplate, renameTemplate, snapshotLive, MAX_DESIGN_TEMPLATES } from "@ama/shared";
+import { accountDesignSchema, addTemplate, applyTemplate, removeTemplate, renameTemplate, snapshotLive, updateTemplate, MAX_DESIGN_TEMPLATES } from "@ama/shared";
 import { describe, expect, it } from "vitest";
 
 const NOW = "2026-11-30T10:00:00.000Z";
@@ -42,5 +42,24 @@ describe("design templates", () => {
     let design = live();
     for (let i = 0; i < MAX_DESIGN_TEMPLATES; i++) design = addTemplate(design, { name: `t${i}`, spec: { i } }, `t${i}`, NOW);
     expect(() => addTemplate(design, { name: "x", spec: {} }, "x", NOW)).toThrow();
+  });
+
+  it("keeps the guideline a template was made with and lets it be edited later", () => {
+    const made = addTemplate(live(), { name: "B", spec: { x: 1 }, guideline: "青系", referenceNote: "@a" }, "b", NOW);
+    expect(made.templates[0]).toMatchObject({ guideline: "青系", referenceNote: "@a" });
+    const edited = updateTemplate(made, "b", { guideline: " 赤系 ", name: " 新 " }, NOW)!;
+    expect(edited.templates[0]).toMatchObject({ name: "新", guideline: "赤系", referenceNote: "@a" });
+    expect(made.templates[0]!.guideline).toBe("青系");
+    expect(updateTemplate(made, "nope", { name: "x" }, NOW)).toBeNull();
+  });
+
+  it("carries a new look of the applied template over to the live design", () => {
+    const withOne = addTemplate(live(), { name: "B", spec: { x: 1 } }, "b", NOW);
+    const applied = applyTemplate(withOne, "b", "backup", NOW)!;
+    const edited = updateTemplate(applied, "b", { spec: { x: 2 }, summary: "new" }, NOW)!;
+    expect(edited.spec).toEqual({ x: 2 });
+    expect(edited.summary).toBe("new");
+    const other = updateTemplate(withOne, "b", { spec: { x: 3 } }, NOW)!;
+    expect(other.spec).toEqual(withOne.spec);
   });
 });

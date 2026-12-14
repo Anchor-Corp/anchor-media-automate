@@ -659,3 +659,9 @@ details[open] > summary { margin-bottom: 8px; }
 @media (prefers-reduced-motion: reduce) {
   .detail-pane.wide-detail { animation: none; }
 }
+
+/* Help tooltip: a small (i) whose explanation appears on hover or keyboard focus. */
+.help-tip { position: relative; display: inline-flex; align-items: center; color: var(--soft); cursor: help; vertical-align: middle; }
+.help-tip:hover, .help-tip:focus-visible { color: var(--accent); outline: none; }
+.help-tip-bubble { display: none; position: absolute; top: calc(100% + 6px); left: -8px; z-index: 30; width: max-content; max-width: min(320px, 70vw); padding: 10px 12px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 400; line-height: 1.6; white-space: normal; box-shadow: 0 6px 20px rgba(19, 32, 44, 0.25); }
+.help-tip:hover .help-tip-bubble, .help-tip:focus-visible .help-tip-bubble { display: block; }

@@ -11,7 +11,8 @@ import {
   applyDesignTemplate,
   createDesignTemplate,
   deleteDesignTemplate,
-  renameDesignTemplate,
+  editDesignTemplate,
+  type DesignTemplateEdit,
   aiSampleUrl,
   generateAiSamples,
   listAiSamples,
@@ -142,6 +143,8 @@ export function useAccountDesign(accountId: string) {
   );
 
   const [aiSampleEntries, setAiSampleEntries] = useState<readonly AiSample[]>([]);
+  /** Counts the times pictures were drawn here, so a redrawn picture (same file name) is fetched again. */
+  const [aiSampleRevision, setAiSampleRevision] = useState(0);
 
   const loadAiSamples = useCallback(async () => {
     if (!apiReady || !accountId) return;
@@ -160,19 +163,20 @@ export function useAccountDesign(accountId: string) {
   const aiSamples = useMemo<AiSampleUrls>(() => {
     const byScope: Record<string, Record<number, string>> = {};
     for (const sample of aiSampleEntries) {
-      byScope[sample.scope] = { ...byScope[sample.scope], [sample.page]: aiSampleUrl(accountId, sample) };
+      byScope[sample.scope] = { ...byScope[sample.scope], [sample.page]: aiSampleUrl(accountId, sample, aiSampleRevision) };
     }
     return byScope;
-  }, [accountId, aiSampleEntries]);
+  }, [accountId, aiSampleEntries, aiSampleRevision]);
 
   /** Draw the sample pages of a scope with the image model (slow; about $0.08 a page). */
   const drawAiSamples = useCallback(
-    async (scope: string, pages?: number[]): Promise<boolean> => {
+    async (scope: string, pages?: number[], force = false): Promise<boolean> => {
       setBusy("ai-samples");
       setAiDrawing({ scope, pages: pages ?? [] });
       try {
-        const { items, costUsd, warnings } = await generateAiSamples(accountId, scope, pages);
+        const { items, costUsd, warnings } = await generateAiSamples(accountId, scope, pages, force);
         setAiSampleEntries(items);
+        setAiSampleRevision((revision) => revision + 1);
         notify(`AIでサンプルを描きました(約$${costUsd.toFixed(2)})${warnings.length > 0 ? `。文字が崩れたページがあるかもしれません(${warnings.length}件)` : ""}`);
         return true;
       } catch (error) {
@@ -326,7 +330,7 @@ export function useAccountDesign(accountId: string) {
     /** Save the guideline and reference note only. */
     saveNotes: async () => (await run("save", () => saveAccountDesignNotes(accountId, { guideline, referenceNote }), "ガイドラインを保存しました", "保存に失敗しました")) !== null,
     /** Create a template (a copy of the live design, or a new one from the references and this form) without changing the live design. */
-    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: readonly SlideRole[] }) => {
+    createTemplate: async (input: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: readonly SlideRole[]; numberAlign?: "left" | "center" | "right" }) => {
       const known = new Set(design?.templates.map((template) => template.id));
       const next = await run("template", () => createDesignTemplate(accountId, { ...input, structure: input.structure ? [...input.structure] : undefined }), "テンプレートを保存しました。気に入ったら「適用」してください", "テンプレートを作成できませんでした");
       if (!next) return false;
@@ -349,8 +353,9 @@ export function useAccountDesign(accountId: string) {
       if (next) await loadAiSamples();
       return next !== null;
     },
-    renameTemplate: async (templateId: string, name: string) =>
-      (await run("template", () => renameDesignTemplate(accountId, templateId, name), "名前を変更しました", "名前を変更できませんでした")) !== null,
+    /** Edit a template (name, guideline, number side) or derive its look again from the edited guideline. */
+    editTemplate: async (templateId: string, edit: DesignTemplateEdit) =>
+      (await run("template", () => editDesignTemplate(accountId, templateId, edit), edit.regenerate ? "ガイドラインに沿ってデザインを作り直しました" : "テンプレートを保存しました", "テンプレートを更新できませんでした")) !== null,
     deleteTemplate: async (templateId: string) =>
       (await run("template", () => deleteDesignTemplate(accountId, templateId), "テンプレートを削除しました", "テンプレートを削除できませんでした")) !== null,
     /** Infer the page structure from the screenshots. */

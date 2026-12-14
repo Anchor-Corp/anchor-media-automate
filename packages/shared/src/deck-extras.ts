@@ -37,6 +37,10 @@ export const designTemplateSchema = z.object({
   spec: z.record(z.string(), z.unknown()),
   summary: z.string().max(1000).default(""),
   structure: deckStructureSchema,
+  /** The written guideline the template was made from; editable afterwards. Older templates have none. */
+  guideline: z.string().max(4000).default(""),
+  referenceNote: z.string().max(500).default(""),
+  creativity: z.enum(["replica", "faithful", "balanced", "bold"]).optional(),
   createdAt: z.string()
 });
 export type DesignTemplate = z.infer<typeof designTemplateSchema>;

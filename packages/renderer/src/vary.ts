@@ -39,14 +39,8 @@ export function varySpec(spec: DesignSpec, seed: string): DesignSpec {
 
   const accents = [spec.theme.accent, ...spec.theme.accentAlternates.filter((color) => color !== spec.theme.accent)];
   const accent = pick(random, accents);
-  // Keep the account's own number side about half of the time.
-  const numberAlign = random() < 0.5 ? spec.layout.numberAlign : pick(random, ["left", "right"] as const);
-
-  let next: DesignSpec = {
-    ...spec,
-    theme: { ...spec.theme, accent },
-    layout: { ...spec.layout, numberAlign }
-  };
+  // The side of the page numbers is the owner's choice and is never varied.
+  let next: DesignSpec = { ...spec, theme: { ...spec.theme, accent } };
 
   if (spec.layout.variety === "lively") {
     const underlineHeads = random() < 0.35 ? !spec.type.underlineHeads : spec.type.underlineHeads;
