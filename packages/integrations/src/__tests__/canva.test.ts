@@ -226,6 +226,33 @@ describe("CanvaApiClient export", () => {
     expect(fetchImpl.mock.calls.length).toBe(callsAfterFirst);
   });
 
+  it("exports again when asked for the design as it is now (hand edits in Canva), and caches that", async () => {
+    const cache = new Map<string, string[]>([["D1", ["old1", "old2"]]]);
+    const designCache: CanvaDesignCache = {
+      get: async (id) => cache.get(id) ?? null,
+      set: async (id, urls) => {
+        cache.set(id, urls);
+      }
+    };
+    const fetchImpl = routedFetch({
+      ...tokenRoute,
+      "/exports": () => json({ job: { id: "e1", status: "in_progress" } }),
+      "/exports/e1": () => json({ job: { id: "e1", status: "success", urls: ["new1", "new2"] } })
+    });
+    const client = new CanvaApiClient({
+      clientId: "id",
+      clientSecret: "secret",
+      tokenStore: memoryStore("rt"),
+      designCache,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sleep: noSleep
+    });
+
+    expect(await client.exportPages("D1")).toEqual(["old1", "old2"]);
+    expect(await client.exportPages("D1", { fresh: true })).toEqual(["new1", "new2"]);
+    expect(cache.get("D1")).toEqual(["new1", "new2"]);
+  });
+
   it("surfaces a failed export job", async () => {
     const client = new CanvaApiClient({
       clientId: "id",

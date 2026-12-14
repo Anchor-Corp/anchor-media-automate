@@ -108,7 +108,8 @@ export async function pushTemplateToCanva(input: PushToCanvaInput): Promise<Temp
 export async function loadCanvaTemplateRefs(canva: CanvaClient, template: DesignTemplate, fetchImpl: typeof fetch = fetch): Promise<TemplateRef[]> {
   const link = template.canva;
   if (!link) return [];
-  const urls = await canva.exportPages(link.designId);
+  // A fresh export: a recent cached one would miss the edits the owner just made in Canva.
+  const urls = await canva.exportPages(link.designId, { fresh: true });
   const pages = canvaPageNumbers(link.pages, urls.length);
   const refs = await Promise.all(
     pages.map(async (page, index): Promise<TemplateRef> => {

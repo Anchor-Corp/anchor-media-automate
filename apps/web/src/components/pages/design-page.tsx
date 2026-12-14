@@ -107,6 +107,7 @@ export function DesignPage() {
           backgrounds={state.backgrounds}
           aiSamples={state.aiSamples}
           aiDrawing={state.aiDrawing}
+          canvaPushing={state.canvaSendingId === viewing.id ? "sending" : state.canvaWait?.templateId === viewing.id ? "waiting" : null}
           onDrawSample={(templateId, pages, force) => state.drawAiSamples(templateId, pages, force)}
           onSendToCanva={(templateId) => state.sendToCanva(templateId)}
           onFinalize={(templateId) => state.finalizeFromCanva(templateId)}

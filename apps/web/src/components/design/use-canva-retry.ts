@@ -40,7 +40,7 @@ export function useCanvaRetry({ accountId, notify, onSent }: CanvaPushOptions) {
     for (const push of ended) {
       reported.current.add(push.runId);
       if (push.state === "done") {
-        notify("Canvaに全ページを送りました。文字はCanvaで編集できます");
+        notify("Canvaに全ページを送りました。「Canvaで開く」から開けます(文字はCanvaで編集できます)");
         await getAccountDesign(accountId).then(({ design }) => onSent(design)).catch(() => undefined);
       } else {
         notify(push.error ?? "Canvaに送れませんでした");

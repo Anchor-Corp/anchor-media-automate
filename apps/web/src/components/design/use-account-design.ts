@@ -261,6 +261,8 @@ export function useAccountDesign(accountId: string) {
     // A Canva push runs on the server, so the owner can keep working here (or leave) while it goes on.
     busy,
     canvaSending: canva.sending,
+    /** The template whose pages the server is sending to Canva right now. */
+    canvaSendingId: canva.sendingId,
     aiDrawing,
     applyingId,
     /** What is happening to each template right now (by template id; "new" is a template still being made). */
@@ -292,7 +294,7 @@ export function useAccountDesign(accountId: string) {
         setDesign(next);
         setAiSampleEntries(items);
         setAiSampleRevision((revision) => revision + 1);
-        notify("Canvaの内容でテンプレートを確定しました");
+        notify("Canvaの最新版を取り込みました");
         return true;
       } catch (error) {
         notify(errorText(error, "Canvaの内容を取り込めませんでした"));

@@ -120,7 +120,8 @@ export async function renderPost(
       ({ designId } = await canva.importFile({ title: post.title, bytes: pptx, mimeType: PPTX_MIME }));
     }
 
-    const urls = await canva.exportPages(designId);
+    // A re-export is asked for to show hand edits made in Canva, so it must not reuse a recent export.
+    const urls = await canva.exportPages(designId, { fresh: options.reexport });
     const expectedPages = slides?.structure.length ?? DEFAULT_STRUCTURE.length;
     if (urls.length !== expectedPages) {
       throw new Error(`Canva export returned ${urls.length} pages, expected ${expectedPages}`);
