@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { requestDesignFromReferences, buildReferencePrompt, referenceLabel } from "../design";
-import { DEFAULT_DESIGN_SPEC } from "../spec";
+import { DEFAULT_DESIGN_SPEC, designSpecSchema, unifyNumberPlacement } from "../spec";
 
 const reply = (content: string) =>
   new Response(JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 9000, completion_tokens: 900 } }));
@@ -178,4 +178,22 @@ it("replica level asks for an exact match of the look but never of text, names o
 it("tells the model not to invent a panel for full-bleed pages", async () => {
   const { buildReferencePrompt } = await import("../design");
   expect(buildReferencePrompt({})).toContain("Do NOT invent a white or cream card");
+});
+
+describe("unifyNumberPlacement", () => {
+  it("drops per-page overrides of the number so every page shows it the same way", () => {
+    const spec = designSpecSchema.parse({
+      layout: { numberAlign: "left" },
+      roles: { cover: { layout: { numberAlign: "right", frame: "none" }, type: { numScale: 1.1, headScale: 1.1 } } }
+    });
+    const next = unifyNumberPlacement(spec);
+    expect(next.roles.cover?.layout).toEqual({ frame: "none" });
+    expect(next.roles.cover?.type).toEqual({ headScale: 1.1 });
+    expect(next.layout.numberAlign).toBe("left");
+    expect(spec.roles.cover?.layout?.numberAlign).toBe("right");
+  });
+
+  it("can set the one side the numbers use", () => {
+    expect(unifyNumberPlacement(DEFAULT_DESIGN_SPEC, "right").layout.numberAlign).toBe("right");
+  });
 });

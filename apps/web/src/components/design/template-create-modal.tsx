@@ -6,6 +6,7 @@ import { Spinner } from "../ui/spinner";
 import { Modal } from "../modals/modal";
 import { ROLE_LABEL } from "../../lib/slides";
 import { AiModeSettings } from "./ai-mode-settings";
+import { NumberAlignPicker, type NumberAlign } from "./number-align-picker";
 import { PageSelect } from "./screenshot-picker";
 import { StructureBoard, type BoardRow } from "./structure-board";
 import { structureIssues } from "./structure-issues";
@@ -38,6 +39,7 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
   const [name, setName] = useState("");
   const [source, setSource] = useState<"current" | "generate">("generate");
   const [creativity, setCreativity] = useState<"replica" | "faithful" | "balanced" | "bold">("balanced");
+  const [numberAlign, setNumberAlign] = useState<NumberAlign>("left");
   const [rows, setRows] = useState<BoardRow[]>(() => newRows(design?.structure ?? []));
 
   const roles = rows.map((row) => row.role);
@@ -65,6 +67,7 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
     const created = await state.createTemplate({
       name: name.trim(),
       source,
+      numberAlign,
       ...(source === "generate" ? { guideline: state.guideline, referenceNote: state.referenceNote, creativity, structure: roles } : {})
     });
     if (created) onClose();
@@ -100,6 +103,8 @@ export function TemplateCreateModal({ state, apiReady, onClose }: TemplateCreate
             <span>いま使っているデザインをコピー<span className="muted small"> — 今の見た目を残して、試してから戻せるように</span></span>
           </label>
         </div>
+
+        <NumberAlignPicker value={numberAlign} onChange={setNumberAlign} />
 
         {source === "generate" ? (
           <>

@@ -12,6 +12,9 @@ export interface NewTemplate {
   spec: Record<string, unknown>;
   summary?: string;
   structure?: DesignTemplate["structure"];
+  guideline?: string;
+  referenceNote?: string;
+  creativity?: DesignTemplate["creativity"];
 }
 
 const sameSpec = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -31,6 +34,9 @@ export function addTemplate(design: AccountDesign, input: NewTemplate, id: strin
     spec: input.spec,
     summary: input.summary ?? design.summary,
     structure: input.structure ?? design.structure,
+    guideline: input.guideline?.trim() ?? "",
+    referenceNote: input.referenceNote?.trim() ?? "",
+    ...(input.creativity ? { creativity: input.creativity } : {}),
     createdAt: now
   };
   return { ...design, templates: [...design.templates, template], updatedAt: now };
@@ -81,6 +87,40 @@ export function renameTemplate(design: AccountDesign, templateId: string, name: 
   return {
     ...design,
     templates: design.templates.map((template) => (template.id === templateId ? { ...template, name: name.trim().slice(0, 40) || template.name } : template)),
+    updatedAt: now
+  };
+}
+
+export interface TemplateEdit {
+  name?: string;
+  guideline?: string;
+  referenceNote?: string;
+  creativity?: DesignTemplate["creativity"];
+  spec?: Record<string, unknown>;
+  summary?: string;
+}
+
+/**
+ * Change a template after it was made. A new look (`spec`) of the template that is in use also becomes
+ * the live design, so what the owner sees applied never drifts from its template.
+ */
+export function updateTemplate(design: AccountDesign, templateId: string, edit: TemplateEdit, now: string): AccountDesign | null {
+  const current = design.templates.find((template) => template.id === templateId);
+  if (!current) return null;
+  const updated: DesignTemplate = {
+    ...current,
+    name: edit.name === undefined ? current.name : edit.name.trim().slice(0, 40) || current.name,
+    guideline: edit.guideline === undefined ? current.guideline : edit.guideline.trim(),
+    referenceNote: edit.referenceNote === undefined ? current.referenceNote : edit.referenceNote.trim(),
+    creativity: edit.creativity ?? current.creativity,
+    spec: edit.spec ?? current.spec,
+    summary: edit.summary ?? current.summary
+  };
+  const live = design.activeTemplateId === templateId && edit.spec ? { spec: updated.spec, summary: updated.summary } : {};
+  return {
+    ...design,
+    ...live,
+    templates: design.templates.map((template) => (template.id === templateId ? updated : template)),
     updatedAt: now
   };
 }

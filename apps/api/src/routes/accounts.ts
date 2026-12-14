@@ -8,9 +8,10 @@ import {
   designSpecSchema,
   normalizeStructure,
   requestDesignFromReferences,
-  requestStructureFromReferences
+  requestStructureFromReferences,
+  unifyNumberPlacement
 } from "@ama/renderer";
-import type { Account, AccountDesign } from "@ama/shared";
+import type { Account, AccountDesign, TemplateEdit } from "@ama/shared";
 import {
   TemplateLimitError,
   accountDesignSchema,
@@ -22,8 +23,8 @@ import {
   backupLive,
   deckStructureSchema,
   removeTemplate,
-  renameTemplate,
-  roleOf
+  roleOf,
+  updateTemplate
 } from "@ama/shared";
 import { z } from "zod";
 import { createRepo, type Bindings } from "../lib/env";
@@ -388,7 +389,9 @@ accountRoutes.post("/accounts/:id/design/templates", async (c) => {
       /** How far the generated design may depart from the references. */
       creativity: z.enum(CREATIVITY_LEVELS).optional(),
       /** The template's own page structure (default: the live one). The live design is not changed. */
-      structure: deckStructureSchema.optional()
+      structure: deckStructureSchema.optional(),
+      /** The side the page numbers use on every page. */
+      numberAlign: z.enum(["left", "center", "right"]).optional()
     })
     .safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
@@ -396,13 +399,17 @@ accountRoutes.post("/accounts/:id/design/templates", async (c) => {
   const account = await repo.getAccount(c.req.param("id"));
   if (!account) return c.json({ error: "Account not found" }, 404);
   const current = account.design ?? accountDesignSchema.parse({});
+  const sideOf = (spec: Record<string, unknown>) => {
+    const { numberAlign } = parsed.data;
+    return numberAlign ? { ...spec, ...unifyNumberPlacement(designSpecSchema.parse(spec), numberAlign) } : spec;
+  };
   const now = new Date().toISOString();
 
   try {
     let next: AccountDesign;
     if (parsed.data.source === "current") {
       if (!current.spec) return c.json({ error: "先にデザインを作成してください" }, 409);
-      next = addTemplate(current, { name: parsed.data.name, spec: current.spec }, crypto.randomUUID(), now);
+      next = addTemplate(current, { name: parsed.data.name, spec: sideOf(current.spec), guideline: current.guideline, referenceNote: current.referenceNote }, crypto.randomUUID(), now);
     } else {
       const references = c.env.IMAGE_ASSETS ? await loadDesignReferenceImages(c.env.IMAGE_ASSETS, account.id).catch(() => []) : [];
       const guideline = parsed.data.guideline ?? current.guideline;
@@ -418,7 +425,7 @@ accountRoutes.post("/accounts/:id/design/templates", async (c) => {
         creativity: parsed.data.creativity
       });
       next = {
-        ...addTemplate(current, { name: parsed.data.name, spec: result.spec, summary: result.summary, structure }, crypto.randomUUID(), now),
+        ...addTemplate(current, { name: parsed.data.name, spec: sideOf(result.spec as unknown as Record<string, unknown>), summary: result.summary, structure, guideline, referenceNote: parsed.data.referenceNote ?? current.referenceNote, creativity: parsed.data.creativity }, crypto.randomUUID(), now),
         analysisCostUsd: current.analysisCostUsd + (result.usage ? (chatCostUsd(result.usage.model, result.usage) ?? 0) : 0)
       };
     }
@@ -464,10 +471,63 @@ accountRoutes.post("/accounts/:id/design/templates/:templateId/apply", async (c)
   return response;
 });
 
+/**
+ * Edit a template: its name, the written guideline, which side the page numbers use, or (with
+ * `regenerate`) derive its look again from the saved references and the edited guideline. The page
+ * structure of the template is kept; the live design only changes when the template in use does.
+ */
 accountRoutes.patch("/accounts/:id/design/templates/:templateId", async (c) => {
-  const parsed = z.object({ name: templateNameSchema }).safeParse(await c.req.json().catch(() => null));
+  const parsed = z
+    .object({
+      name: templateNameSchema.optional(),
+      guideline: z.string().max(4000).optional(),
+      referenceNote: z.string().max(500).optional(),
+      creativity: z.enum(CREATIVITY_LEVELS).optional(),
+      numberAlign: z.enum(["left", "center", "right"]).optional(),
+      regenerate: z.boolean().optional()
+    })
+    .refine((body) => Object.values(body).some((value) => value !== undefined), "Nothing to change")
+    .safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
-  return changeTemplates(c, (design, now) => renameTemplate(design, c.req.param("templateId"), parsed.data.name, now));
+  const { regenerate, numberAlign, ...fields } = parsed.data;
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id"));
+  if (!account) return c.json({ error: "Account not found" }, 404);
+  const design = account.design ?? accountDesignSchema.parse({});
+  const template = design.templates.find((item) => item.id === c.req.param("templateId"));
+  if (!template) return c.json({ error: "Template not found" }, 404);
+  const now = new Date().toISOString();
+
+  try {
+    const edit: TemplateEdit = { ...fields };
+    let cost = 0;
+    if (regenerate) {
+      const references = c.env.IMAGE_ASSETS ? await loadDesignReferenceImages(c.env.IMAGE_ASSETS, account.id).catch(() => []) : [];
+      const result = await requestDesignFromReferences({
+        apiKey: c.env.OPENAI_API_KEY,
+        images: references.map((reference) => reference.src),
+        pages: references.map((reference) => reference.page),
+        palettes: references.map((reference) => reference.palette ?? ""),
+        structure: template.structure,
+        guideline: fields.guideline ?? template.guideline,
+        referenceNote: fields.referenceNote ?? template.referenceNote,
+        creativity: fields.creativity ?? template.creativity
+      });
+      edit.spec = result.spec;
+      edit.summary = result.summary;
+      cost = result.usage ? (chatCostUsd(result.usage.model, result.usage) ?? 0) : 0;
+    }
+    if (numberAlign) {
+      const base = designSpecSchema.parse(edit.spec ?? template.spec);
+      edit.spec = unifyNumberPlacement(base, numberAlign);
+    }
+    const next = updateTemplate(design, template.id, edit, now);
+    if (!next) return c.json({ error: "Template not found" }, 404);
+    const updated = await repo.updateAccountDesign(account.id, { ...next, analysisCostUsd: next.analysisCostUsd + cost });
+    return c.json({ design: designView(updated?.design) });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : "Could not update the template" }, 502);
+  }
 });
 
 accountRoutes.delete("/accounts/:id/design/templates/:templateId", async (c) => {
@@ -498,7 +558,7 @@ accountRoutes.get("/accounts/:id/design/ai-samples/:scope/:name", async (c) => {
 /** Draw the sample pages of the live design or of one template (slow: it calls the image model). Needs the AI design mode on. */
 accountRoutes.post("/accounts/:id/design/ai-samples", async (c) => {
   const parsed = z
-    .object({ scope: z.string().default(LIVE_SCOPE), pages: z.array(z.number().int().min(1).max(10)).max(10).optional() })
+    .object({ scope: z.string().default(LIVE_SCOPE), pages: z.array(z.number().int().min(1).max(10)).max(10).optional(), force: z.boolean().optional() })
     .safeParse(await c.req.json().catch(() => null));
   if (!parsed.success || !isSampleScope(parsed.data.scope)) return c.json({ error: "Invalid request" }, 400);
   const bucket = c.env.IMAGE_ASSETS;
@@ -509,7 +569,7 @@ accountRoutes.post("/accounts/:id/design/ai-samples", async (c) => {
   if (!account.design?.aiMode.enabled) return c.json({ error: "先にAIデザインモードをオンにしてください" }, 409);
   if (parsed.data.scope === LIVE_SCOPE && !account.design.spec) return c.json({ error: "先にデザインを作成してください" }, 409);
   try {
-    const result = await generateAiSamples({ repo, bucket, openAiApiKey: c.env.OPENAI_API_KEY, account, scope: parsed.data.scope, pages: parsed.data.pages });
+    const result = await generateAiSamples({ repo, bucket, openAiApiKey: c.env.OPENAI_API_KEY, account, scope: parsed.data.scope, pages: parsed.data.pages, force: parsed.data.force });
     if (!result) return c.json({ error: "Template not found" }, 404);
     await repo.updateAccountDesign(account.id, { ...account.design, analysisCostUsd: account.design.analysisCostUsd + result.costUsd });
     return c.json({ items: await listAiSamples(bucket, account.id), costUsd: result.costUsd, warnings: result.warnings });

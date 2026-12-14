@@ -273,15 +273,17 @@ export async function listAiSamples(accountId: string) {
 }
 
 /** Draw the sample pages of the live design (`scope: "live"`) or of one template. Slow: it calls the image model. */
-export async function generateAiSamples(accountId: string, scope: string, pages?: number[]) {
+/** `force` draws again even when the pictures already show the current copy and look. */
+export async function generateAiSamples(accountId: string, scope: string, pages?: number[], force?: boolean) {
   return request<{ items: AiSample[]; costUsd: number; warnings: string[] }>(`/accounts/${accountId}/design/ai-samples`, {
     method: "POST",
-    body: JSON.stringify({ scope, pages })
+    body: JSON.stringify({ scope, pages, force })
   });
 }
 
-export const aiSampleUrl = (accountId: string, sample: AiSample) =>
-  `${API_BASE_URL}/accounts/${accountId}/design/ai-samples/${encodeURIComponent(sample.scope)}/${encodeURIComponent(sample.name)}`;
+/** `revision` changes when the pictures were drawn again: a picture keeps its file name then, so the browser must not reuse its cached copy. */
+export const aiSampleUrl = (accountId: string, sample: AiSample, revision = 0) =>
+  `${API_BASE_URL}/accounts/${accountId}/design/ai-samples/${encodeURIComponent(sample.scope)}/${encodeURIComponent(sample.name)}${revision > 0 ? `?r=${revision}` : ""}`;
 
 /** Turn the AI design mode on or off. */
 export async function saveAccountAiMode(accountId: string, aiMode: AiModeSetting) {
@@ -307,11 +309,15 @@ export type DesignTemplateView = {
   spec: Record<string, unknown>;
   summary: string;
   structure: SlideRole[];
+  /** The guideline the template was made from (empty for older templates). */
+  guideline: string;
+  referenceNote: string;
+  creativity?: "replica" | "faithful" | "balanced" | "bold";
   createdAt: string;
 };
 
 /** Create a template without changing the live design: a copy of it, or a new one derived from the saved references. */
-export async function createDesignTemplate(accountId: string, body: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: SlideRole[] }) {
+export async function createDesignTemplate(accountId: string, body: { name: string; source: "current" | "generate"; guideline?: string; referenceNote?: string; creativity?: "replica" | "faithful" | "balanced" | "bold"; structure?: SlideRole[]; numberAlign?: "left" | "center" | "right" }) {
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates`, { method: "POST", body: JSON.stringify(body) });
 }
 
@@ -320,8 +326,20 @@ export async function applyDesignTemplate(accountId: string, templateId: string)
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}/apply`, { method: "POST" });
 }
 
-export async function renameDesignTemplate(accountId: string, templateId: string, name: string) {
-  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}`, { method: "PATCH", body: JSON.stringify({ name }) });
+export type DesignTemplateEdit = {
+  name?: string;
+  guideline?: string;
+  referenceNote?: string;
+  creativity?: "replica" | "faithful" | "balanced" | "bold";
+  /** The one side the page numbers use on every page. */
+  numberAlign?: "left" | "center" | "right";
+  /** Derive the look again from the saved references and the (edited) guideline. */
+  regenerate?: boolean;
+};
+
+/** Change a template after it was made (name, guideline, number side, or derive its look again). */
+export async function editDesignTemplate(accountId: string, templateId: string, edit: DesignTemplateEdit) {
+  return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}`, { method: "PATCH", body: JSON.stringify(edit) });
 }
 
 export async function deleteDesignTemplate(accountId: string, templateId: string) {

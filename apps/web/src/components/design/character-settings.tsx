@@ -5,6 +5,7 @@ import { SLIDE_ROLES, type ImageAsset } from "@ama/shared";
 import { Icon } from "../icon";
 import { imageAssetFileUrl, listImageAssets, type CharacterSetting } from "../../lib/api";
 import { ROLE_LABEL } from "../../lib/slides";
+import { HelpTip } from "../ui/help-tip";
 
 const SIZE_LABEL = { s: "小", m: "中", l: "大" } as const;
 
@@ -39,12 +40,12 @@ export function CharacterSettings({ accountId, character, disabled, onSave }: Ch
 
   return (
     <div className="stack gap-8">
-      <h3 className="pane-title" style={{ margin: 0 }}>固定キャラクター</h3>
-      <p className="muted small" style={{ margin: 0 }}>
-        アセットライブラリの画像を選ぶと、毎回の投稿の下の隅に入ります(文字の後ろ)。背景が透明な画像がおすすめです。画像は「アセットライブラリ」からアップロードできます。
-      </p>
+      <div className="row gap-4" style={{ alignItems: "center" }}>
+        <h3 className="pane-title" style={{ margin: 0 }}>固定キャラクター</h3>
+        <HelpTip text="アセットライブラリの画像を選ぶと、毎回の投稿の下の隅に入ります(文字の後ろ)。背景が透明な画像がおすすめです。画像は「アセットライブラリ」からアップロードできます。" />
+      </div>
       {assets.length === 0 ? (
-        <p className="muted small" style={{ margin: 0 }}>アセットライブラリに画像がありません。先にキャラクターの画像をアップロードしてください。</p>
+        <p className="muted small" style={{ margin: 0 }}>アセットライブラリに画像がありません。</p>
       ) : (
         <div className="row gap-8" style={{ flexWrap: "wrap" }}>
           <button className={`chip-btn${draft.assetId === null ? " active" : ""}`} disabled={disabled} onClick={() => setDraft({ ...draft, assetId: null })}>なし</button>

@@ -33,7 +33,14 @@ describe("varySpec", () => {
     for (let i = 0; i < 10; i++) expect(varySpec(fixed, `x${i}`)).toEqual(fixed);
   });
 
-  it("subtle changes only color and number alignment", () => {
+  it("never moves the page numbers: their side is the owner's choice", () => {
+    for (const side of ["left", "center", "right"] as const) {
+      const fixed = applySpecPatch(withAlternates, { layout: { numberAlign: side, variety: "lively" } });
+      for (let i = 0; i < 30; i++) expect(varySpec(fixed, `n${i}`).layout.numberAlign).toBe(side);
+    }
+  });
+
+  it("subtle changes only the accent color", () => {
     for (let i = 0; i < 24; i++) {
       const spec = varySpec(withAlternates, `y${i}`);
       expect(spec.layout.decor).toBe(withAlternates.layout.decor);

@@ -181,6 +181,25 @@ export function applySpecPatch(base: DesignSpec, patch: unknown): DesignSpec {
   return { ...merged, roles: raw.roles === undefined ? base.roles : sanitizeRoles(raw.roles, base.roles) };
 }
 
+/**
+ * Numbers are drawn the same way on every page: remove the per-page overrides of their side and size
+ * (a design derived from references sometimes sets them on the cover), and optionally set the one side
+ * all of them use. Never mutates `spec`.
+ */
+export function unifyNumberPlacement(spec: DesignSpec, align?: z.infer<typeof alignSchema>): DesignSpec {
+  const roles: Record<string, RolePatch> = {};
+  for (const [role, patch] of Object.entries(spec.roles) as Array<[string, RolePatch]>) {
+    const { numberAlign: _align, ...layout } = patch.layout ?? {};
+    const { numScale: _scale, ...type } = patch.type ?? {};
+    roles[role] = {
+      ...patch,
+      ...(patch.layout ? { layout } : {}),
+      ...(patch.type ? { type } : {})
+    };
+  }
+  return { ...spec, layout: align ? { ...spec.layout, numberAlign: align } : spec.layout, roles };
+}
+
 function channel(value: number): number {
   const v = value / 255;
   return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;

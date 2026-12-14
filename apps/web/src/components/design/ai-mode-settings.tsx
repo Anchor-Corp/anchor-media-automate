@@ -1,6 +1,7 @@
 "use client";
 
 import type { AiModeSetting } from "../../lib/api";
+import { HelpTip } from "../ui/help-tip";
 
 interface AiModeSettingsProps {
   aiMode: AiModeSetting;
@@ -20,18 +21,20 @@ export function AiModeSettings({ aiMode, disabled, onSave }: AiModeSettingsProps
   const optionsDisabled = disabled || !on;
   return (
     <div className="stack gap-8">
-      <h3 className="pane-title" style={{ margin: 0 }}>AIデザインモード</h3>
-      <p className="muted small" style={{ margin: 0 }}>
-        オンにすると、テンプレートの見本も投稿も、各ページを画像生成モデルが丸ごと描きます(文字込み)。参考画像の雰囲気にいちばん近くなりますが、文字は画像に焼き込まれるため Canva では直せません。直したいときは、エディタで文章を変えて反映すると、変えたページだけ描き直します。
-      </p>
+      <div className="row gap-4" style={{ alignItems: "center" }}>
+        <h3 className="pane-title" style={{ margin: 0 }}>AIデザインモード</h3>
+        <HelpTip text="オンにすると、テンプレートの見本も投稿も、各ページを画像生成モデルが丸ごと描きます(文字込み)。参考画像の雰囲気にいちばん近くなりますが、文字は画像に焼き込まれるため Canva では直せません。直したいときは、エディタで文章を変えて反映すると、変えたページだけ描き直します。" />
+      </div>
       <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
-        <span className="small">AIデザインモード(オンにすると絵文字とAIイラストも一緒にオンになります):</span>
+        <span className="small">オン / オフ</span>
+        <HelpTip text="オンにすると、絵文字とAIイラストも一緒にオンになります。" />
         <button className={`chip-btn${on ? " active" : ""}`} disabled={disabled} aria-pressed={on} onClick={() => void onSave(on ? { ...aiMode, enabled: false } : { ...aiMode, enabled: true, ...(aiMode.emoji || aiMode.illustrations ? {} : { emoji: true, illustrations: true }) })}>
           {on ? "オン(クリックでオフ)" : "オフ(クリックでオン)"}
         </button>
       </div>
       <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap", opacity: on ? 1 : 0.5 }}>
         <span className="muted small">品質</span>
+        <HelpTip text={`1ページあたり ${PAGE_COST[aiMode.quality]}(文字の確認で描き直した分が加わります)。1投稿は6〜8ページです。`} />
         {(["medium", "high"] as const).map((quality) => (
           <button key={quality} className={`chip-btn${on && aiMode.quality === quality ? " active" : ""}`} disabled={optionsDisabled} onClick={() => void onSave({ ...aiMode, quality })}>
             {quality === "medium" ? "標準" : "高品質"}
@@ -40,6 +43,7 @@ export function AiModeSettings({ aiMode, disabled, onSave }: AiModeSettingsProps
       </div>
       <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap", opacity: on ? 1 : 0.5 }}>
         <span className="muted small">オプション</span>
+        <HelpTip text={`絵文字: 各ページの見出しに内容に合う絵文字を1つ付け、ページにも描きます。イラスト: 本文ページごとに内容に合うイラストをAIが生成して、ページに入れます(1枚ごとに画像代が加わります)。${on ? "" : " どちらもAIデザインモードがオンのときだけ使われます。"}`} />
         <button className={`chip-btn${on && aiMode.emoji ? " active" : ""}`} disabled={optionsDisabled} aria-pressed={aiMode.emoji} onClick={() => void onSave({ ...aiMode, emoji: !aiMode.emoji })}>
           関連する絵文字を入れる: {aiMode.emoji ? "オン" : "オフ"}
         </button>
@@ -49,19 +53,11 @@ export function AiModeSettings({ aiMode, disabled, onSave }: AiModeSettingsProps
       </div>
       <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap", opacity: on ? 1 : 0.5 }}>
         <span className="muted small">投稿の作り方</span>
+        <HelpTip text="テンプレートの見本を元に描く: 「いま使っているデザイン」のAI見本ページを手本にして、文章だけ差し替えた形で各ページを描きます(見本のないページは参考画像から描きます)。デザインのブレが減ります。" />
         <button className={`chip-btn${on && aiMode.fromTemplate ? " active" : ""}`} disabled={optionsDisabled} aria-pressed={aiMode.fromTemplate} onClick={() => void onSave({ ...aiMode, fromTemplate: !aiMode.fromTemplate })}>
           テンプレートの見本を元に描く: {aiMode.fromTemplate ? "オン" : "オフ"}
         </button>
       </div>
-      <p className="muted small" style={{ margin: 0 }}>
-        テンプレートの見本を元に描く: 「いま使っているデザイン」のAI見本ページを手本にして、文章だけ差し替えた形で各ページを描きます(見本のないページは参考画像から描きます)。デザインのブレが減ります。
-      </p>
-      <p className="muted small" style={{ margin: 0 }}>
-        絵文字: 各ページの見出しに内容に合う絵文字を1つ付け、ページにも描きます。イラスト: 本文ページごとに内容に合うイラストをAIが生成して、ページに入れます(1枚ごとに画像代が加わります)。{on ? "" : " どちらもAIデザインモードがオンのときだけ使われます。"}
-      </p>
-      <p className="muted small" style={{ margin: 0 }}>
-        1ページあたり {PAGE_COST[aiMode.quality]}(文字の確認で描き直した分が加わります)。1投稿は6〜8ページです。
-      </p>
     </div>
   );
 }

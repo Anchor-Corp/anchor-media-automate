@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildAiPagePrompt, expectedTexts, missingTexts, normalizeForMatch, pageTexts, parseAiPageFile, pickTemplatePage, readPageText, textCoverage } from "../ai-page";
-import { DEFAULT_DESIGN_SPEC } from "../spec";
+import { applySpecPatch, DEFAULT_DESIGN_SPEC } from "../spec";
 
 const structure = ["cover", "empathy", "point", "cta"] as const;
 
@@ -75,6 +75,40 @@ describe("buildAiPagePrompt", () => {
     expect(full).toContain("PICTURE chosen");
     expect(full).toContain("CORRECTION");
     expect(full).toContain("「失敗しない技術」");
+  });
+});
+
+describe("buildAiPagePrompt number placement", () => {
+  const point = { role: "point" as const, page: 3, total: 6, styleReferences: 1, hasCharacter: false, hasPicture: false };
+  const numbered = pageTexts(["cover", "empathy", "point", "cta"], 3, { s3_num: "1", s3_head: "自己分析", s3_body: "まず、自分を知ろう。" });
+  const specWith = (numberAlign: "left" | "center" | "right") => applySpecPatch(DEFAULT_DESIGN_SPEC, { layout: { numberAlign } });
+
+  it("tells the model which side the big number goes on, identical on every numbered page", () => {
+    for (const [side, word] of [["left", "LEFT"], ["center", "CENTER"], ["right", "RIGHT"]] as const) {
+      const prompt = buildAiPagePrompt({ ...point, spec: specWith(side), texts: numbered });
+      expect(prompt).toContain(`NUMBER PLACEMENT`);
+      expect(prompt).toContain(`${word} side`);
+      expect(prompt).toContain("same position, size and style on every numbered page");
+    }
+  });
+
+  it("gives the number one concrete size and a plain style, so every page matches", () => {
+    const small = buildAiPagePrompt({ ...point, spec: applySpecPatch(DEFAULT_DESIGN_SPEC, { type: { numScale: 0.7 } }), texts: numbered });
+    const large = buildAiPagePrompt({ ...point, spec: applySpecPatch(DEFAULT_DESIGN_SPEC, { type: { numScale: 1.2 } }), texts: numbered });
+    const percent = (prompt: string) => Number(/about (\d+)% of the page height/.exec(prompt)?.[1]);
+    expect(percent(large)).toBeGreaterThan(percent(small));
+    expect(percent(small)).toBeGreaterThan(3);
+    expect(large).toContain("no circle, badge or panel behind the number");
+  });
+
+  it("lets the placement win over the approved template and the references", () => {
+    const prompt = buildAiPagePrompt({ ...point, spec: specWith("left"), texts: numbered, approvedTemplate: true });
+    expect(prompt).toContain("even if the template or the references place it differently");
+  });
+
+  it("says nothing about a number on a page that has none", () => {
+    const cover = pageTexts(["cover", "point"], 1, { s1_title: "タイトル" });
+    expect(buildAiPagePrompt({ ...point, role: "cover", page: 1, spec: specWith("left"), texts: cover })).not.toContain("NUMBER PLACEMENT");
   });
 });
 

@@ -142,6 +142,25 @@ function describeText(text: AiPageText): string {
   return `- ${LABEL[text.name] ?? text.name}: 「${visible.replace(/\n/g, "」/「")}」${lines}${notes.length > 0 ? ` (emphasis: ${notes.join("; ")})` : ""}`;
 }
 
+const SIDE_WORD = { left: "LEFT", center: "CENTER", right: "RIGHT" } as const;
+
+/** Base font size (px on the 1080x1350 page) of the big number for each arrangement, as the renderer draws it. */
+const NUMBER_BASE_PX = { classic: 170, split: 190, banner: 150 } as const;
+/** Height of a digit as a share of its font size. */
+const DIGIT_HEIGHT = 0.72;
+
+/**
+ * Where the big number goes, and how big. The owner picks one side per template; the model draws every
+ * page on its own, so without exact values each numbered page gets a different position, size and badge.
+ */
+function numberPlacement(input: AiPagePromptInput): string {
+  if (!input.texts.some((text) => text.name === "num")) return "";
+  const { layout, type } = input.spec;
+  const side = SIDE_WORD[layout.numberAlign];
+  const percent = Math.round(((NUMBER_BASE_PX[layout.structure] * type.numScale * DIGIT_HEIGHT) / 1350) * 100);
+  return `NUMBER PLACEMENT: put the big number on the ${side} side of the page, above the heading, in the same position, size and style on every numbered page, even if the template or the references place it differently. Size: each digit is about ${percent}% of the page height, never larger or smaller. Style: the same fill color, outline and shadow on every page, with no circle, badge or panel behind the number. Keep the heading and body aligned the same way on every page.`;
+}
+
 /** The prompt for one page picture. The style comes from the attached references; the copy is given exactly. */
 export function buildAiPagePrompt(input: AiPagePromptInput): string {
   const { spec, role } = input;
@@ -168,6 +187,7 @@ export function buildAiPagePrompt(input: AiPagePromptInput): string {
       : "",
     "TEXT: write EXACTLY this Japanese text, character by character, with the exact kanji and kana given. Do not change, translate, shorten or add words. Every other area of the page must contain NO readable text (no lorem ipsum, no extra labels, no watermark).",
     input.texts.map(describeText).join("\n"),
+    numberPlacement(input),
     input.handle && spec.layout.pageCounter ? `Also show a small page counter "${input.page}/${input.total}" at the top right.` : "",
     `SAFE AREA: keep all text at least 5% away from every edge; the text must be large and instantly readable on a phone.`,
     input.fix && input.fix.length > 0 ? `CORRECTION: the previous attempt drew these texts wrongly. Draw them exactly: ${input.fix.map((text) => `「${text}」`).join(" ")}.` : ""

@@ -83,6 +83,8 @@ export interface GenerateAiSamplesInput {
   scope: string;
   /** Pages to draw (default: the cover, the first point page and the closing page). */
   pages?: readonly number[];
+  /** Draw again even when a picture with the same copy and look is stored (the owner asked to redraw). */
+  force?: boolean;
 }
 
 /** Draw the sample pages of a scope. Null when the template does not exist. */
@@ -110,7 +112,7 @@ export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<
     fields,
     spec,
     images: [],
-    previous: await storedPictures(input.bucket, account.id, scope),
+    previous: input.force ? [] : await storedPictures(input.bucket, account.id, scope),
     onlyPages
   });
   return { costUsd: result.costUsd, warnings: result.warnings };
