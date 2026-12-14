@@ -28,7 +28,7 @@ import {
 } from "@ama/shared";
 import { z } from "zod";
 import { createCanva, createRepo, type Bindings } from "../lib/env";
-import { pushTemplateToCanva } from "../lib/canva-template";
+import { finalizeTemplateFromCanva, pushTemplateToCanva } from "../lib/canva-template";
 import {
   backgroundKey,
   deleteBackgrounds,
@@ -605,6 +605,23 @@ accountRoutes.post("/accounts/:id/design/templates/:templateId/canva", async (c)
     return c.json({ design: designView((await repo.getAccount(account.id))?.design), canva });
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : "Could not send the pages to Canva" }, 502);
+  }
+});
+
+/** Finalize the Canva edits: the template's pages become what Canva has now. */
+accountRoutes.post("/accounts/:id/design/templates/:templateId/canva/finalize", async (c) => {
+  const bucket = c.env.IMAGE_ASSETS;
+  if (!bucket) return c.json({ error: "Image storage (R2 IMAGE_ASSETS) is not configured" }, 503);
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id"));
+  if (!account?.design) return c.json({ error: "Account not found" }, 404);
+  const templateId = c.req.param("templateId");
+  try {
+    const canva = await finalizeTemplateFromCanva({ repo, bucket, canva: createCanva(c.env, repo), account, templateId, now: new Date().toISOString() });
+    if (!canva) return c.json({ error: "このテンプレートにはCanvaデザインがありません" }, 409);
+    return c.json({ design: designView((await repo.getAccount(account.id))?.design), items: await listAiSamples(bucket, account.id), canva });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : "Could not read the pages from Canva" }, 502);
   }
 });
 

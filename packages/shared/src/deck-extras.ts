@@ -39,7 +39,9 @@ export const templateCanvaSchema = z.object({
   designId: z.string().min(1),
   editUrl: z.string().min(1),
   pages: z.array(z.number().int().min(1)).min(1),
-  syncedAt: z.string()
+  syncedAt: z.string(),
+  /** When the owner finalized the Canva edits: the template's pages show what Canva had then. */
+  finalizedAt: z.string().optional()
 });
 export type TemplateCanva = z.infer<typeof templateCanvaSchema>;
 

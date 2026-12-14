@@ -314,7 +314,7 @@ export type DesignTemplateView = {
   referenceNote: string;
   creativity?: "replica" | "faithful" | "balanced" | "bold";
   /** The template's sample pages as one Canva design (edit it there; posts read it back as the reference). */
-  canva?: { designId: string; editUrl: string; pages: number[]; syncedAt: string };
+  canva?: { designId: string; editUrl: string; pages: number[]; syncedAt: string; finalizedAt?: string };
   createdAt: string;
 };
 
@@ -351,6 +351,11 @@ export async function deleteDesignTemplate(accountId: string, templateId: string
 /** Send a template's drawn sample pages to Canva again (a new design). */
 export async function sendTemplateToCanva(accountId: string, templateId: string) {
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}/canva`, { method: "POST" });
+}
+
+/** Make the template show what is in Canva now (the owner's hand edits). */
+export async function finalizeTemplateFromCanva(accountId: string, templateId: string) {
+  return request<{ design: AccountDesignView; items: AiSample[] }>(`/accounts/${accountId}/design/templates/${templateId}/canva/finalize`, { method: "POST" });
 }
 
 export async function getAccountDesign(accountId: string) {

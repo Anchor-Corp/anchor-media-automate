@@ -3,7 +3,8 @@ import type { CanvaClient } from "@ama/integrations";
 import { PPTX_MIME, canvaDeckPlan, canvaPageNumbers, designSpecSchema, ensureReadable, parseAiPageFile, renderDeckPptx } from "@ama/renderer";
 import { updateTemplate, type Account, type DesignTemplate, type TemplateCanva } from "@ama/shared";
 import type { TemplateRef } from "./ai-pages";
-import { sampleFolder } from "./sample-keys";
+import { copyAiSamples, sampleKey } from "./ai-samples";
+import { LIVE_SCOPE, sampleFolder } from "./sample-keys";
 
 /**
  * A template's sample pages as one multi-page Canva design. The AI draws the pages, they are sent to Canva
@@ -92,4 +93,34 @@ export async function loadCanvaTemplateRefs(canva: CanvaClient, template: Design
     })
   );
   return refs;
+}
+
+/**
+ * Make the template show what is in Canva now: its pages are read back and replace the stored sample pictures
+ * (so the preview, and posts made from the template, follow the hand edits). Null when it has no Canva design.
+ */
+export async function finalizeTemplateFromCanva(input: PushToCanvaInput, fetchImpl: typeof fetch = fetch): Promise<TemplateCanva | null> {
+  const design = input.account.design;
+  const template = design?.templates.find((item) => item.id === input.templateId);
+  if (!design || !template?.canva) return null;
+  const refs = await loadCanvaTemplateRefs(input.canva, template, fetchImpl);
+  if (refs.length === 0) throw new Error("Canvaからページを読み取れませんでした");
+  // Only after every page was read: the old pictures of these pages go, the Canva ones take their place.
+  const prefix = sampleFolder(input.account.id, input.templateId);
+  const listed = await input.bucket.list({ prefix });
+  const replaced = new Set(refs.map((ref) => ref.page));
+  const stale = listed.objects.filter((object) => {
+    const parsed = parseAiPageFile(object.key.slice(prefix.length));
+    return parsed !== null && replaced.has(parsed.page);
+  });
+  await Promise.all(refs.map((ref) => input.bucket.put(sampleKey(input.account.id, input.templateId, `${ref.page}-${ref.hash}.png`), ref.bytes, { httpMetadata: { contentType: ref.contentType } })));
+  const kept = new Set(refs.map((ref) => sampleKey(input.account.id, input.templateId, `${ref.page}-${ref.hash}.png`)));
+  const gone = stale.map((object) => object.key).filter((key) => !kept.has(key));
+  if (gone.length > 0) await input.bucket.delete(gone);
+  const canva: TemplateCanva = { ...template.canva, finalizedAt: input.now };
+  const next = updateTemplate(design, template.id, { canva }, input.now);
+  if (next) await input.repo.updateAccountDesign(input.account.id, next);
+  // The live design shows this template: its samples follow.
+  if (design.activeTemplateId === template.id) await copyAiSamples(input.bucket, input.account.id, template.id, LIVE_SCOPE);
+  return canva;
 }

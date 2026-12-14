@@ -84,5 +84,15 @@ describe("design templates", () => {
     expect(updateTemplate(renamed, "a", { canva: second }, NOW)!.templates[0]!.canva?.designId).toBe("D2");
     expect(design.templates[0]!.canva).toBeUndefined();
   });
+
+  it("marks the Canva deck as finalized with the time, keeping the link", () => {
+    const design = addTemplate(live(), { name: "A", spec: { x: 1 } }, "a", NOW);
+    const link = { designId: "D1", editUrl: "https://www.canva.com/design/D1/edit", pages: [1, 2], syncedAt: NOW };
+    const linked = updateTemplate(design, "a", { canva: link }, NOW)!;
+    expect(linked.templates[0]!.canva?.finalizedAt).toBeUndefined();
+    const later = "2026-12-15T10:00:00.000Z";
+    const finalized = updateTemplate(linked, "a", { canva: { ...link, finalizedAt: later } }, later)!;
+    expect(finalized.templates[0]!.canva).toEqual({ ...link, finalizedAt: later });
+  });
 });
 
