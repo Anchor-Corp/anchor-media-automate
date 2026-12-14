@@ -34,6 +34,8 @@ export {
   CanvaApiClient,
   MockCanvaClient,
   createCanvaClient,
+  isCanvaQuotaError,
+  CanvaQuotaError,
   resolveCanvaDesignId,
   type CanvaDraftDesign,
   type CanvaSharedState,

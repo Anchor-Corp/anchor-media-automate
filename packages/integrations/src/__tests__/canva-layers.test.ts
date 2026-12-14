@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CanvaApiClient, MockCanvaClient, type CanvaTokenStore } from "../canva";
+import { CanvaApiClient, MockCanvaClient, isCanvaQuotaError, type CanvaQuotaError, type CanvaTokenStore } from "../canva";
 
 const memoryStore = (): CanvaTokenStore => {
   let token: string | null = "rt";
@@ -49,13 +49,22 @@ function fakeCanva(options: { failConvertOf?: number; quotaOnce?: boolean; jobFa
     }
     if (convert) inFlight--;
     if (convert) return json({ job: { id: `C${convert[1]}`, status: "success", result: { design: { id: `D${convert[1]}`, urls: { edit_url: `https://canva.test/edit/D${convert[1]}` } } } } });
-    if (url === "/merges" && method === "POST") return json({ job: { id: `M${++merges}`, status: "in_progress" } });
+    if (url === "/merges" && method === "POST") {
+      // Like the real API: one operation per merge request.
+      if ((body as { operations: unknown[] }).operations.length !== 1) return json({ code: "bad_request_params", message: "Only a single operation per merge request is supported." }, 400);
+      return json({ job: { id: `M${++merges}`, status: "in_progress" } });
+    }
     if (/^\/merges\/M\d+$/.test(url)) return json({ job: { id: "M1", status: "success", result: { design: { id: "DMERGED", urls: { edit_url: "https://canva.test/edit/DMERGED" } } } } });
     throw new Error(`unexpected ${method} ${url}`);
   });
   const client = new CanvaApiClient({ clientId: "id", clientSecret: "secret", tokenStore: memoryStore(), sleep: noSleep, fetchImpl: fetchImpl as unknown as typeof fetch });
   return { client, calls, maxInFlight: () => maxInFlight };
 }
+
+type MergeBody = { type: string; design_id?: string; title?: string; operations: Array<{ type: string; source: { design_id: string } }> };
+const mergeCalls = (calls: Call[]) => calls.filter((c) => c.path === "/merges" && c.method === "POST").map((c) => c.body as MergeBody);
+/** The designs whose pages went into the merged design, in order. */
+const mergedIds = (calls: Call[]) => mergeCalls(calls).flatMap((body) => body.operations.map((operation) => operation.source.design_id));
 
 const pic = (n: number) => ({ name: `page ${n}`, bytes: new Uint8Array(n) });
 
@@ -79,12 +88,12 @@ describe("editableDesignFromImages", () => {
   it("merges the converted designs into one, one page each, in the order given", async () => {
     const { client, calls } = fakeCanva();
     const design = await client.editableDesignFromImages({ title: "デッキ", images: [pic(1), pic(2), pic(3)] });
-    const merge = calls.find((c) => c.path === "/merges" && c.method === "POST")!;
-    expect(merge.body).toEqual({
-      type: "create_new_design",
-      title: "デッキ",
-      operations: ["D1", "D2", "D3"].map((id) => ({ type: "insert_pages", source: { type: "design", design_id: id } }))
-    });
+    const insert = (id: string) => [{ type: "insert_pages", source: { type: "design", design_id: id } }];
+    expect(mergeCalls(calls)).toEqual([
+      { type: "create_new_design", title: "デッキ", operations: insert("D1") },
+      { type: "modify_existing_design", design_id: "DMERGED", operations: insert("D2") },
+      { type: "modify_existing_design", design_id: "DMERGED", operations: insert("D3") }
+    ]);
     expect(design).toEqual({ designId: "DMERGED", editUrl: "https://canva.test/edit/DMERGED" });
   });
 
@@ -98,9 +107,7 @@ describe("editableDesignFromImages", () => {
   it("keeps the merge order of the input even when conversions finish in another order", async () => {
     const { client, calls } = fakeCanva();
     await client.editableDesignFromImages({ title: "t", images: [pic(1), pic(2), pic(3), pic(4), pic(5)] });
-    const merge = calls.find((c) => c.path === "/merges")!;
-    const ids = (merge.body as { operations: Array<{ source: { design_id: string } }> }).operations.map((o) => o.source.design_id);
-    expect(ids).toEqual(["D1", "D2", "D3", "D4", "D5"]);
+    expect(mergedIds(calls)).toEqual(["D1", "D2", "D3", "D4", "D5"]);
   });
 
   it("names the page and the reason when Canva refuses a conversion (no AI credits left)", async () => {
@@ -114,19 +121,21 @@ describe("editableDesignFromImages", () => {
     expect(calls.filter((c) => c.path === "/image-to-design-imports" && c.method === "POST").length).toBe(2);
   });
 
-  it("starts a conversion again after Canva throttles or rate limits the job, waiting between tries", async () => {
+  it.each(["quota_exceeded", "design_creation_throttled"])("stops at once on %s and says which page, so the caller can try again later", async (code) => {
     const sleeps: number[] = [];
-    const { client, calls } = fakeCanva({ jobFails: { code: "design_creation_throttled", times: 2 } });
+    const { client, calls } = fakeCanva({ jobFails: { code, times: 99 } });
     (client as unknown as { sleep: (ms: number) => Promise<void> }).sleep = async (ms) => void sleeps.push(ms);
-    const design = await client.editableDesignFromImages({ title: "t", images: [pic(1)] });
-    expect(calls.filter((c) => c.path === "/image-to-design-imports" && c.method === "POST").length).toBe(3);
-    expect(sleeps.filter((ms) => ms >= 10_000).length).toBeGreaterThanOrEqual(2);
-    expect(design.designId).toBe("D3");
+    const error = await client.editableDesignFromImages({ title: "t", images: [{ ...pic(1), designId: "DOLD" }, pic(2), pic(3)] }).catch((e: unknown) => e);
+    expect(isCanvaQuotaError(error)).toBe(true);
+    expect((error as CanvaQuotaError).page).toBe(2);
+    expect((error as Error).message).toMatch(/Canva page 2: [\s\S]*AI/);
+    expect(calls.filter((c) => c.path === "/image-to-design-imports" && c.method === "POST").length).toBe(1);
+    expect(sleeps.filter((ms) => ms >= 10_000)).toEqual([]);
   });
 
-  it("gives up after a few tries and says the AI allowance is the likely cause", async () => {
-    const { client } = fakeCanva({ jobFails: { code: "quota_exceeded", times: 99 } });
-    await expect(client.editableDesignFromImages({ title: "t", images: [pic(1)] })).rejects.toThrow(/quota_exceeded[\s\S]*AI/);
+  it("does not mark other failures as an AI allowance limit", async () => {
+    const { client } = fakeCanva({ jobFails: { code: "bad_input", times: 99 } });
+    expect(isCanvaQuotaError(await client.editableDesignFromImages({ title: "t", images: [pic(1)] }).catch((e: unknown) => e))).toBe(false);
   });
 
   it("does not start again after a failure that more waiting cannot fix", async () => {
@@ -171,8 +180,7 @@ describe("editableDesignFromImages", () => {
     const design = await client.editableDesignFromImages({ title: "t", images: [{ ...pic(1), designId: "DOLD" }, pic(2)] });
     const uploads = calls.filter((c) => c.path === "/asset-uploads" && c.method === "POST");
     expect(uploads.length).toBe(1);
-    const merge = calls.find((c) => c.path === "/merges")!;
-    expect((merge.body as { operations: Array<{ source: { design_id: string } }> }).operations.map((o) => o.source.design_id)).toEqual(["DOLD", "D1"]);
+    expect(mergedIds(calls)).toEqual(["DOLD", "D1"]);
     expect(design.designId).toBe("DMERGED");
   });
 
@@ -195,8 +203,7 @@ describe("editableDesignFromImages", () => {
   it("cuts the merged title to 255 characters", async () => {
     const { client, calls } = fakeCanva();
     await client.editableDesignFromImages({ title: "あ".repeat(300), images: [pic(1), pic(2)] });
-    const merge = calls.find((c) => c.path === "/merges")!;
-    expect(Array.from((merge.body as { title: string }).title).length).toBe(255);
+    expect(Array.from(mergeCalls(calls)[0]!.title!).length).toBe(255);
   });
 
   it("rejects an empty list", async () => {

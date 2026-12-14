@@ -85,7 +85,6 @@ const PAGE_GAP_MS = 15_000;
 const RATE_LIMIT_RETRIES = 3;
 const RATE_LIMIT_WAIT_MS = 10_000;
 /** Wait before starting a separation again after quota_exceeded / throttling. */
-const QUOTA_WAIT_MS = 30_000;
 
 export class MockCanvaClient implements CanvaClient {
   mode: "mock" = "mock";
@@ -187,7 +186,21 @@ class CanvaJobError extends Error {
 }
 
 /** Failures that go away by waiting: Canva is throttling, or the burst used up the AI allowance for now. */
-const RETRYABLE_JOB_CODES = new Set(["design_creation_throttled", "quota_exceeded"]);
+/** Job codes that mean Canva's AI allowance (or its short-term limit) is used up: waiting, not retrying now, helps. */
+const QUOTA_JOB_CODES = new Set(["design_creation_throttled", "quota_exceeded"]);
+const QUOTA_HINT = "(Canva AIの利用枠が上限に達しています。時間をおいて続きから送ります)";
+
+/** Canva refused a page because its AI allowance is used up; the pages before it were converted and reported. */
+export class CanvaQuotaError extends Error {
+  readonly isCanvaQuota = true;
+  constructor(message: string, readonly page: number) {
+    super(message);
+  }
+}
+
+export function isCanvaQuotaError(error: unknown): error is CanvaQuotaError {
+  return error instanceof Error && (error as Partial<CanvaQuotaError>).isCanvaQuota === true;
+}
 
 /** A non-2xx answer from the Canva API. */
 class CanvaHttpError extends Error {
@@ -280,7 +293,8 @@ export class CanvaApiClient implements CanvaClient {
         designs.push(design);
         await input.onConverted?.(index, design);
       } catch (error) {
-        throw new Error(`Canva page ${index + 1}: ${error instanceof Error ? error.message : String(error)}`);
+        const message = `Canva page ${index + 1}: ${error instanceof Error ? error.message : String(error)}`;
+        throw error instanceof CanvaJobError && QUOTA_JOB_CODES.has(error.code) ? new CanvaQuotaError(`${message} ${QUOTA_HINT}`, index + 1) : new Error(message);
       }
     }
     if (designs.length === 1) return designs[0]!;
@@ -300,27 +314,30 @@ export class CanvaApiClient implements CanvaClient {
     return designOf(await this.step("layer separation", () => this.separateAsset(assetId)), "layer separation");
   }
 
-  /** Start the layer separation of an asset and wait for it; a throttled or over-quota job is started again after a pause. */
+  /** Start the layer separation of an asset and wait for it (an over-quota job fails at once: the caller tries again later). */
   private async separateAsset(assetId: string): Promise<CanvaDesignJob> {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const started = await this.retryingRateLimit(() => this.request<CanvaDesignJob>("POST", "/image-to-design-imports", { image: { asset_id: assetId } }));
-        return await this.poll(`/image-to-design-imports/${started.job.id}`, started);
-      } catch (error) {
-        if (!(error instanceof CanvaJobError) || !RETRYABLE_JOB_CODES.has(error.code)) throw error;
-        if (attempt >= RATE_LIMIT_RETRIES) throw new Error(`${error.message} (Canva AIの利用枠が上限に達している可能性があります。時間をおくか、Canvaのプランを確認してください)`);
-        await this.sleep(QUOTA_WAIT_MS);
-      }
-    }
+    const started = await this.retryingRateLimit(() => this.request<CanvaDesignJob>("POST", "/image-to-design-imports", { image: { asset_id: assetId } }));
+    return this.poll(`/image-to-design-imports/${started.job.id}`, started);
   }
 
-  /** One new design with all pages of the given designs, in order. */
+
+  /**
+   * One new design with all pages of the given designs, in order. Canva takes one operation per merge request,
+   * so the first design starts the new one and each next one is appended to it.
+   */
   private async mergeDesigns(title: string, designIds: readonly string[]): Promise<CanvaDraftDesign> {
-    const started = await this.request<CanvaDesignJob>("POST", "/merges", {
-      type: "create_new_design",
-      title: Array.from(title).slice(0, CANVA_MERGED_TITLE_MAX_CHARS).join("") || "design",
-      operations: designIds.map((designId) => ({ type: "insert_pages", source: { type: "design", design_id: designId } }))
-    });
+    const insert = (designId: string) => [{ type: "insert_pages", source: { type: "design", design_id: designId } }];
+    const [first, ...rest] = designIds;
+    let merged = await this.runMerge({ type: "create_new_design", title: Array.from(title).slice(0, CANVA_MERGED_TITLE_MAX_CHARS).join("") || "design", operations: insert(first!) });
+    for (const designId of rest) {
+      const appended = await this.runMerge({ type: "modify_existing_design", design_id: merged.designId, operations: insert(designId) });
+      merged = { designId: merged.designId, editUrl: appended.editUrl || merged.editUrl };
+    }
+    return merged;
+  }
+
+  private async runMerge(body: Record<string, unknown>): Promise<CanvaDraftDesign> {
+    const started = await this.request<CanvaDesignJob>("POST", "/merges", body);
     return designOf(await this.poll(`/merges/${started.job.id}`, started), "merge");
   }
 
@@ -329,7 +346,9 @@ export class CanvaApiClient implements CanvaClient {
     try {
       return await run();
     } catch (error) {
-      throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+      const message = `${name}: ${error instanceof Error ? error.message : String(error)}`;
+      // Keep a failed job's code, so the caller can still tell a used-up AI allowance from other failures.
+      throw error instanceof CanvaJobError ? new CanvaJobError(error.code, message) : new Error(message);
     }
   }
 

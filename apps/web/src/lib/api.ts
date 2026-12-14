@@ -15,10 +15,29 @@ import type {
   SlideFields
 } from "@ama/shared";
 
-import type { SlideRole } from "@ama/shared";
+import type { CanvaPause, SlideRole } from "@ama/shared";
 import type { DesignSpec } from "@ama/renderer/src/spec";
 
 const API_BASE_URL = "/api";
+
+/** A failed API call, with its status and the JSON it answered (when it was JSON). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
+    super(message);
+  }
+}
+
+function jsonOrNull(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -31,7 +50,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`${init?.method ?? "GET"} ${path} failed (${response.status}): ${text}`);
+    throw new ApiError(`${init?.method ?? "GET"} ${path} failed (${response.status}): ${text}`, response.status, jsonOrNull(text));
   }
   return (await response.json()) as T;
 }
@@ -275,7 +294,7 @@ export async function listAiSamples(accountId: string) {
 /** Draw the sample pages of the live design (`scope: "live"`) or of one template. Slow: it calls the image model. */
 /** `force` draws again even when the pictures already show the current copy and look. */
 export async function generateAiSamples(accountId: string, scope: string, pages?: number[], force?: boolean) {
-  return request<{ items: AiSample[]; costUsd: number; warnings: string[]; canva: DesignTemplateView["canva"] | null }>(`/accounts/${accountId}/design/ai-samples`, {
+  return request<{ items: AiSample[]; costUsd: number; warnings: string[]; canva: DesignTemplateView["canva"] | null; canvaPaused?: CanvaPause | null }>(`/accounts/${accountId}/design/ai-samples`, {
     method: "POST",
     body: JSON.stringify({ scope, pages, force })
   });

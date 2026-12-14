@@ -1,5 +1,5 @@
 import type { Repository } from "@ama/db";
-import type { CanvaClient } from "@ama/integrations";
+import { isCanvaQuotaError, type CanvaClient } from "@ama/integrations";
 import { canvaDeckPlan, canvaPageNumbers, parseAiPageFile } from "@ama/renderer";
 import { updateTemplate, type Account, type DesignTemplate, type TemplateCanva } from "@ama/shared";
 import type { TemplateRef } from "./ai-pages";
@@ -41,6 +41,20 @@ async function storedSamplePictures(bucket: R2Bucket, accountId: string, scope: 
   return pictures;
 }
 
+/** How long to wait before sending the rest after Canva's AI allowance ran out. */
+export const CANVA_RETRY_AFTER_SEC = 120;
+
+/** The push stopped at Canva's AI allowance; the pages before it are converted and kept for the next push. */
+export class CanvaPausedError extends Error {
+  constructor(
+    message: string,
+    readonly done: number,
+    readonly total: number
+  ) {
+    super(message);
+  }
+}
+
 export interface PushToCanvaInput {
   repo: Repository;
   bucket: R2Bucket;
@@ -76,8 +90,10 @@ export async function pushTemplateToCanva(input: PushToCanvaInput): Promise<Temp
       }
     });
   } catch (error) {
-    // A merge that fails may point at a design the owner deleted in Canva: start over next time.
-    if (error instanceof Error && error.message.startsWith("merge:")) await clearCanvaProgress(bucket, account.id, templateId);
+    if (isCanvaQuotaError(error)) throw new CanvaPausedError(error.message, hashes.filter((hash) => progress[hash]).length, hashes.length);
+    // Only a page design that is gone (deleted in Canva) makes the saved pages useless: then start over next time.
+    // Any other merge failure keeps them, so the next push merges again without spending the AI allowance.
+    if (error instanceof Error && error.message.startsWith("merge:") && error.message.includes("(404)")) await clearCanvaProgress(bucket, account.id, templateId);
     throw error;
   }
   await clearCanvaProgress(bucket, account.id, templateId);

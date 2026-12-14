@@ -8,6 +8,7 @@ import { useWorkspace } from "../workspace-context";
 import { liveAiSamplesFor } from "../design/active-template";
 import { AiModeSettings } from "../design/ai-mode-settings";
 import { CharacterSettings } from "../design/character-settings";
+import { DesignActivity } from "../design/design-activity";
 import { DesignSummary, samplePagesFor } from "../design/design-summary";
 import { TemplateCreateModal } from "../design/template-create-modal";
 import { TemplatePreviewModal } from "../design/template-preview-modal";
@@ -44,6 +45,13 @@ export function DesignPage() {
         {apiReady && design === null ? <p className="empty">読み込み中…</p> : null}
         {design ? (
           <div className="stack gap-24">
+            <DesignActivity
+              busy={busy}
+              canvaWait={state.canvaWait}
+              canvaSecondsLeft={state.canvaSecondsLeft}
+              onSendNow={(templateId) => void state.sendToCanva(templateId)}
+              onCancelWait={state.cancelCanvaWait}
+            />
             <TemplateManager
               design={design}
               handle={handle}

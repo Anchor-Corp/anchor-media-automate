@@ -28,7 +28,7 @@ import {
 } from "@ama/shared";
 import { z } from "zod";
 import { createCanva, createRepo, type Bindings } from "../lib/env";
-import { finalizeTemplateFromCanva, pushTemplateToCanva } from "../lib/canva-template";
+import { CANVA_RETRY_AFTER_SEC, CanvaPausedError, finalizeTemplateFromCanva, pushTemplateToCanva } from "../lib/canva-template";
 import {
   backgroundKey,
   deleteBackgrounds,
@@ -577,18 +577,25 @@ accountRoutes.post("/accounts/:id/design/ai-samples", async (c) => {
     // A template's samples also go to Canva as one design (a failure there never loses the drawn pictures).
     const warnings = [...result.warnings];
     let canva = null;
+    let canvaPaused = null;
     if (parsed.data.scope !== LIVE_SCOPE) {
       try {
         canva = await pushTemplateToCanva({ repo, bucket, canva: createCanva(c.env, repo), account: { ...account, design: withCost }, templateId: parsed.data.scope, now: new Date().toISOString() });
       } catch (error) {
-        warnings.push(`Canva: ${error instanceof Error ? error.message : "could not send the pages"}`);
+        if (error instanceof CanvaPausedError) canvaPaused = canvaPauseBody(error);
+        else warnings.push(`Canva: ${error instanceof Error ? error.message : "could not send the pages"}`);
       }
     }
-    return c.json({ items: await listAiSamples(bucket, account.id), costUsd: result.costUsd, warnings, canva });
+    return c.json({ items: await listAiSamples(bucket, account.id), costUsd: result.costUsd, warnings, canva, canvaPaused });
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : "Could not draw the samples" }, 502);
   }
 });
+
+/** How far a push got before Canva's AI allowance ran out, and when to send the rest. */
+function canvaPauseBody(error: CanvaPausedError) {
+  return { message: error.message, done: error.done, total: error.total, retryAfterSec: CANVA_RETRY_AFTER_SEC };
+}
 
 /** Send a template's drawn sample pages to Canva again (a new design; edits made in the old one are not carried over). */
 accountRoutes.post("/accounts/:id/design/templates/:templateId/canva", async (c) => {
@@ -604,6 +611,8 @@ accountRoutes.post("/accounts/:id/design/templates/:templateId/canva", async (c)
     if (!canva) return c.json({ error: "先にAIでサンプルページを描いてください" }, 409);
     return c.json({ design: designView((await repo.getAccount(account.id))?.design), canva });
   } catch (error) {
+    // Canva's AI allowance ran out part way: say how far it got, and when to send the rest.
+    if (error instanceof CanvaPausedError) return c.json({ error: error.message, canvaPaused: canvaPauseBody(error) }, 429);
     return c.json({ error: error instanceof Error ? error.message : "Could not send the pages to Canva" }, 502);
   }
 });
