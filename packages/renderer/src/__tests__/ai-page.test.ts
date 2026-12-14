@@ -61,6 +61,13 @@ describe("buildAiPagePrompt", () => {
     expect(prompt).not.toContain("{{");
   });
 
+  it("forbids a page counter, even when the references or template show one", () => {
+    const spec = { ...DEFAULT_DESIGN_SPEC, layout: { ...DEFAULT_DESIGN_SPEC.layout, pageCounter: true } } as typeof DEFAULT_DESIGN_SPEC;
+    const prompt = buildAiPagePrompt({ ...base, spec, handle: "@a", approvedTemplate: true, texts });
+    expect(prompt).not.toContain("1/6");
+    expect(prompt).toContain("NO page counter");
+  });
+
   it("describes boxed highlights and lists", () => {
     const prompt = buildAiPagePrompt({ ...base, role: "point", texts: pageTexts(["cover", "point", "cta"], 2, { s2_head: "NG", s2_body: "特に[[感謝]]を。" }) });
     expect(prompt).toContain("on a filled box");

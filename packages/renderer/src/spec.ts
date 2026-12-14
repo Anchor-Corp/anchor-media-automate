@@ -82,7 +82,6 @@ const layoutSchema = z.object({
   /** Empathy pages show their heading as a thought bubble (white, rounded, with a tail) instead of a colored bar. */
   bubble: z.boolean().default(false),
   /** Content pages show "2/6" at the top right. */
-  pageCounter: z.boolean().default(false),
   /** Surface texture drawn over the page (and card): a woven linen, soft paper or fine grain. */
   texture: z.enum(["none", "linen", "paper", "grain"]).default("none"),
   /** Information density: "dense" packs more copy per page (smaller type, taller text boxes, sentence-per-line body). */
@@ -120,7 +119,7 @@ function patchOf<T extends z.ZodRawShape>(shape: T, keys: ReadonlyArray<keyof T>
 const rolePatchSchema = z.object({
   theme: patchOf(themeSchema.shape, ["bg", "card", "ink", "primary", "bar", "onBar"]),
   type: patchOf(typeSchema.shape, ["hierarchy", "boxFill", "boxInk", "depth", "depthColor", "depthAccent", "headWeight", "bodyWeight", "headScale", "bodyScale", "numScale", "underlineHeads"]),
-  layout: patchOf(layoutSchema.shape, ["hugeCover", "ghostNumber", "swipeCue", "coverTag", "titleTab", "bubble", "pageCounter", "texture", "numberAlign", "headAlign", "bodyAlign", "frame", "radius", "decor", "structure"])
+  layout: patchOf(layoutSchema.shape, ["hugeCover", "ghostNumber", "swipeCue", "coverTag", "titleTab", "bubble", "texture", "numberAlign", "headAlign", "bodyAlign", "frame", "radius", "decor", "structure"])
 }).partial();
 export type RolePatch = z.infer<typeof rolePatchSchema>;
 

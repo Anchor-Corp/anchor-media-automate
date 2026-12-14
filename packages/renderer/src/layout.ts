@@ -504,14 +504,6 @@ function cornerParts(input: LayoutInput, structure: readonly SlideRole[]): Layou
   return parts;
 }
 
-/** "2/6" at the top right of content pages (the cover has none). */
-function pageCounter(input: LayoutInput, structure: readonly SlideRole[]): LayoutEl[] {
-  if (!input.spec.layout.pageCounter || roleOf(structure, input.index) === "cover") return [];
-  return [
-    { role: "pager", type: "text", box: box(770, 60, 230, 80), text: `${input.index}/${structure.length}`, px: 56, weight: 800, color: input.spec.theme.ink, align: "right" }
-  ];
-}
-
 /** All elements of one slide in paint order (artwork or decoration, frame, content, bottom bar). */
 export function layoutSlide(raw: LayoutInput): LayoutEl[] {
   const input = withRoleSpec(raw);
@@ -526,7 +518,6 @@ export function layoutSlide(raw: LayoutInput): LayoutEl[] {
     ...ghostNumber(input, roleOf(structure, input.index)),
     ...characterEl(input.character, roleOf(structure, input.index)),
     ...content(input),
-    ...pageCounter(input, structure),
     ...cornerParts(input, structure),
     ...bar(input.spec, input.index, input.handle, structure.length)
   ];
