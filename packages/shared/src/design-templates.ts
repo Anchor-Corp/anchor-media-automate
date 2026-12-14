@@ -124,3 +124,14 @@ export function updateTemplate(design: AccountDesign, templateId: string, edit: 
     updatedAt: now
   };
 }
+
+/**
+ * The guideline and reference note to show when a template is edited: its own, or, for a template made
+ * before they were stored with it, the account's (what the create form was filled with then).
+ */
+export function templateNotes(template: DesignTemplate, design: Pick<AccountDesign, "guideline" | "referenceNote">): { guideline: string; referenceNote: string } {
+  return {
+    guideline: template.guideline || design.guideline,
+    referenceNote: template.referenceNote || design.referenceNote
+  };
+}
