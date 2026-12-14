@@ -29,12 +29,17 @@ export interface CanvaDesignCache {
   set(designId: string, urls: string[]): Promise<void>;
 }
 
-export type CanvaThumbnail = { url: string; width: number; height: number };
+export type ExportOptions = { fresh?: boolean };
+
+export type CanvaThumbnail ={ url: string; width: number; height: number };
 
 export interface CanvaClient {
   mode: "mock" | "canva";
-  /** PNG URL for every page of the design, in page order. */
-  exportPages(designId: string): Promise<string[]>;
+  /**
+   * PNG URL for every page of the design, in page order. A recent export is reused; `fresh` exports again, to see
+   * the design as it is now (after hand edits in Canva).
+   */
+  exportPages(designId: string, options?: ExportOptions): Promise<string[]>;
   getThumbnail(designId: string): Promise<CanvaThumbnail | null>;
   /** Import any file Canva supports (PPTX, PDF...) as a new editable design. Titles are cut to 50 characters. */
   importFile(input: { title: string; bytes: Uint8Array; mimeType: string }): Promise<CanvaDraftDesign>;
@@ -228,9 +233,9 @@ export class CanvaApiClient implements CanvaClient {
     this.sleep = credentials.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
-  async exportPages(designId: string): Promise<string[]> {
+  async exportPages(designId: string, options: ExportOptions = {}): Promise<string[]> {
     const { designCache } = this.credentials;
-    const cached = await designCache?.get(designId, DESIGN_PAGES_CACHE_TTL_MS);
+    const cached = options.fresh ? null : await designCache?.get(designId, DESIGN_PAGES_CACHE_TTL_MS);
     if (cached && cached.length > 0) return cached;
 
     const created = await this.request<CanvaJob>("POST", "/exports", {

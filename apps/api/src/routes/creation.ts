@@ -19,6 +19,7 @@ import {
 import { chatCostUsd } from "@ama/integrations";
 import { requestSpecPatch, resolvePostDesign } from "@ama/renderer";
 import { z } from "zod";
+import { runCanvaPush, type CanvaPushJob } from "../lib/canva-push";
 import { createCanva, createRepo, type Bindings } from "../lib/env";
 import { discardGeneratedImages, generateDeckImages } from "../lib/generate-images";
 import { renderPost } from "../lib/render";
@@ -134,12 +135,17 @@ export async function generatePost(
 /** Work a request starts and a queue consumer finishes (a `waitUntil` task is cut off about 30s after the response, far short of a generation). */
 export type GenerationJob =
   | { type: "generate"; postId: string; input: CreationRunInput; kind: "creation" | "regenerate"; onlyPage?: number }
-  | { type: "render"; postId: string };
+  | { type: "render"; postId: string }
+  | CanvaPushJob;
 
 /** Run one queued job. Never throws: failures land on the post. */
 export async function runGenerationJob(env: Bindings, job: GenerationJob): Promise<void> {
   if (job.type === "generate") {
     await generatePost(env, job.postId, job.input, job.kind, job.onlyPage);
+    return;
+  }
+  if (job.type === "canva-push") {
+    await runCanvaPush(env, job);
     return;
   }
   const repo = createRepo(env);

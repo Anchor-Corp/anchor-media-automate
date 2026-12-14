@@ -28,7 +28,8 @@ import {
 } from "@ama/shared";
 import { z } from "zod";
 import { createCanva, createRepo, type Bindings } from "../lib/env";
-import { CANVA_RETRY_AFTER_SEC, CanvaPausedError, finalizeTemplateFromCanva, pushTemplateToCanva } from "../lib/canva-template";
+import { CanvaPushBusyError, clearCanvaPush, listCanvaPushes, startCanvaPush } from "../lib/canva-push";
+import { finalizeTemplateFromCanva } from "../lib/canva-template";
 import {
   backgroundKey,
   deleteBackgrounds,
@@ -574,47 +575,56 @@ accountRoutes.post("/accounts/:id/design/ai-samples", async (c) => {
     if (!result) return c.json({ error: "Template not found" }, 404);
     const withCost = { ...account.design, analysisCostUsd: account.design.analysisCostUsd + result.costUsd };
     await repo.updateAccountDesign(account.id, withCost);
-    // A template's samples also go to Canva as one design (a failure there never loses the drawn pictures).
+    // A template's samples also go to Canva as one design, sent by the server (a failure there never loses the drawn pictures).
     const warnings = [...result.warnings];
-    let canva = null;
-    let canvaPaused = null;
-    if (parsed.data.scope !== LIVE_SCOPE) {
-      try {
-        canva = await pushTemplateToCanva({ repo, bucket, canva: createCanva(c.env, repo), account: { ...account, design: withCost }, templateId: parsed.data.scope, now: new Date().toISOString() });
-      } catch (error) {
-        if (error instanceof CanvaPausedError) canvaPaused = canvaPauseBody(error);
-        else warnings.push(`Canva: ${error instanceof Error ? error.message : "could not send the pages"}`);
-      }
+    let canvaPush = null;
+    const template = account.design.templates.find((item) => item.id === parsed.data.scope);
+    if (template) {
+      canvaPush = await startCanvaPush(c.env, bucket, account.id, template.id, template.structure.length).catch((error: unknown) => {
+        warnings.push(`Canva: ${error instanceof Error ? error.message : "could not send the pages"}`);
+        return null;
+      });
     }
-    return c.json({ items: await listAiSamples(bucket, account.id), costUsd: result.costUsd, warnings, canva, canvaPaused });
+    return c.json({ items: await listAiSamples(bucket, account.id), costUsd: result.costUsd, warnings, canvaPush });
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : "Could not draw the samples" }, 502);
   }
 });
 
-/** How far a push got before Canva's AI allowance ran out, and when to send the rest. */
-function canvaPauseBody(error: CanvaPausedError) {
-  return { message: error.message, done: error.done, total: error.total, retryAfterSec: CANVA_RETRY_AFTER_SEC };
-}
+/** Template pushes to Canva the server is running or has just finished (the page polls these). */
+accountRoutes.get("/accounts/:id/design/canva-pushes", async (c) => {
+  const bucket = c.env.IMAGE_ASSETS;
+  if (!bucket) return c.json({ items: [] });
+  return c.json({ items: await listCanvaPushes(bucket, c.req.param("id")) });
+});
 
-/** Send a template's drawn sample pages to Canva again (a new design; edits made in the old one are not carried over). */
+/**
+ * Send a template's drawn sample pages to Canva (a new design; edits made in the old one are not carried over).
+ * The server sends them in the background and goes on after the page is closed; at Canva's AI limit it sends the
+ * rest every 2 minutes. Sending again while it waits sends the rest now.
+ */
 accountRoutes.post("/accounts/:id/design/templates/:templateId/canva", async (c) => {
   const bucket = c.env.IMAGE_ASSETS;
   if (!bucket) return c.json({ error: "Image storage (R2 IMAGE_ASSETS) is not configured" }, 503);
   const repo = createRepo(c.env);
   const account = await repo.getAccount(c.req.param("id"));
   if (!account?.design) return c.json({ error: "Account not found" }, 404);
-  const templateId = c.req.param("templateId");
-  if (!account.design.templates.some((template) => template.id === templateId)) return c.json({ error: "Template not found" }, 404);
+  const template = account.design.templates.find((item) => item.id === c.req.param("templateId"));
+  if (!template) return c.json({ error: "Template not found" }, 404);
   try {
-    const canva = await pushTemplateToCanva({ repo, bucket, canva: createCanva(c.env, repo), account, templateId, now: new Date().toISOString() });
-    if (!canva) return c.json({ error: "先にAIでサンプルページを描いてください" }, 409);
-    return c.json({ design: designView((await repo.getAccount(account.id))?.design), canva });
+    const push = await startCanvaPush(c.env, bucket, account.id, template.id, template.structure.length);
+    return c.json({ push }, 202);
   } catch (error) {
-    // Canva's AI allowance ran out part way: say how far it got, and when to send the rest.
-    if (error instanceof CanvaPausedError) return c.json({ error: error.message, canvaPaused: canvaPauseBody(error) }, 429);
+    if (error instanceof CanvaPushBusyError) return c.json({ error: error.message }, 409);
     return c.json({ error: error instanceof Error ? error.message : "Could not send the pages to Canva" }, 502);
   }
+});
+
+/** Stop a template's push (a pending retry then does nothing), or clear one that finished once the page showed it. */
+accountRoutes.delete("/accounts/:id/design/templates/:templateId/canva/push", async (c) => {
+  const bucket = c.env.IMAGE_ASSETS;
+  if (bucket) await clearCanvaPush(bucket, c.req.param("id"), c.req.param("templateId"));
+  return c.json({ ok: true });
 });
 
 /** Finalize the Canva edits: the template's pages become what Canva has now. */

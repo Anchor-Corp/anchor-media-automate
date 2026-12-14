@@ -22,7 +22,9 @@ interface TemplatePreviewModalProps {
   aiDrawing: { scope: string; pages: readonly number[] } | null;
   /** `force`: draw again even if the pictures already show this copy and look. */
   onDrawSample: (templateId: string, pages?: number[], force?: boolean) => Promise<boolean>;
-  /** Send the drawn pages to Canva again (a new design). */
+  /** This template's pages are being sent to Canva by the server (or wait for Canva's AI allowance). */
+  canvaPushing?: "sending" | "waiting" | null;
+  /** Send the drawn pages to Canva (a new design). */
   onSendToCanva: (templateId: string) => Promise<boolean>;
   /** Show what is in Canva now (after hand edits there). */
   onFinalize: (templateId: string) => Promise<boolean>;
@@ -30,7 +32,7 @@ interface TemplatePreviewModalProps {
 }
 
 /** Every page of a saved template, with the buttons that draw its pages with the AI. */
-export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds, aiSamples, aiDrawing, busyKind, onDrawSample, onSendToCanva, onFinalize, onClose }: TemplatePreviewModalProps) {
+export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds, aiSamples, aiDrawing, busyKind, canvaPushing = null, onDrawSample, onSendToCanva, onFinalize, onClose }: TemplatePreviewModalProps) {
   const spec = ensureReadable(designSpecSchema.parse(template.spec));
   const pages = template.structure.map((_, index) => index + 1);
   const drawing = aiDrawing?.scope === template.id;
@@ -51,12 +53,20 @@ export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds
             template.canva ? (
               <>
                 <a className="btn outline" href={template.canva.editUrl} target="_blank" rel="noreferrer">Canvaで開く</a>
-                <button className="btn outline" disabled={busy} title="Canvaで手直しした内容をこのテンプレートのページとして確定します(投稿もこの内容を参考に作ります)" onClick={() => void onFinalize(template.id)}>
-                  {finalizing ? <><Spinner />取り込み中…</> : template.canva.finalizedAt ? "Canvaの内容で更新" : "Canvaの内容で確定"}
+                <button className="btn outline" disabled={busy} title="Canvaで手直しした内容をこのテンプレートのページとして取り込みます(投稿もこの内容を参考に作ります)" onClick={() => void onFinalize(template.id)}>
+                  {finalizing ? <><Spinner />取り込み中…</> : "Canvaの最新版を取り込む"}
                 </button>
               </>
             ) : (
-              <button className="btn outline" disabled={busy} onClick={() => void onSendToCanva(template.id)}>Canvaに送る</button>
+              // Not in Canva yet: the same button sends the pages first; it turns into the link once they are in.
+              <button
+                className="btn outline"
+                disabled={busy || canvaPushing !== null}
+                title="まだCanvaに送っていないので、先にページをCanvaに送ります(数分かかります)。送り終わると、ここからCanvaで開けます"
+                onClick={() => void onSendToCanva(template.id)}
+              >
+                {canvaPushing === "waiting" ? "Canvaへの送信待ち…" : canvaPushing === "sending" ? <><Spinner />Canvaに送信中…</> : "Canvaで開く"}
+              </button>
             )
           ) : null}
           {aiOn ? (

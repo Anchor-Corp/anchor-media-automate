@@ -42,7 +42,7 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-export type DesignBusy = "ai-mode" | "ai-samples" | "canva" | "canva-finalize" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
+export type DesignBusy = "ai-mode" | "ai-samples" | "canva-finalize" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
 
 /** A saved reference screenshot and the page of the carousel it shows (null = not said). */
 export type SavedReference = { name: string; page: number | null; url: string };
@@ -190,16 +190,14 @@ export function useAccountDesign(accountId: string) {
       setBusy("ai-samples");
       setAiDrawing({ scope, pages: pages ?? [] });
       try {
-        const { items, costUsd, warnings, canva: sent, canvaPaused } = await generateAiSamples(accountId, scope, pages, force);
+        const { items, costUsd, warnings, canvaPush } = await generateAiSamples(accountId, scope, pages, force);
         setAiSampleEntries(items);
         setAiSampleRevision((revision) => revision + 1);
-        // The template's pages were sent to Canva: show its link.
-        if (sent) await getAccountDesign(accountId).then(({ design: loaded }) => setDesign(loaded)).catch(() => undefined);
-        // Canva's AI allowance ran out part way: the rest is sent on its own after the wait.
-        if (canvaPaused) canva.pause(scope, canvaPaused);
+        // A template's pages now go to Canva on the server: show that push.
+        if (canvaPush) await canva.refresh().catch(() => undefined);
         const problems = warnings.filter((warning) => !warning.startsWith("Canva:")).length;
         const canvaProblem = warnings.find((warning) => warning.startsWith("Canva:"));
-        notify(`AIでサンプルを描きました(約$${costUsd.toFixed(2)})${sent ? "。Canvaにも送りました" : canvaPaused ? `。Canvaには${canvaPaused.total}ページ中${canvaPaused.done}ページまで送りました(AI利用枠の上限のため、2分おきに続きを送ります)` : ""}${problems > 0 ? `。文字が崩れたページがあるかもしれません(${problems}件)` : ""}${canvaProblem ? `。${canvaProblem}` : ""}`);
+        notify(`AIでサンプルを描きました(約$${costUsd.toFixed(2)})${canvaPush ? "。続けてCanvaに送っています(このページを閉じても続きます)" : ""}${problems > 0 ? `。文字が崩れたページがあるかもしれません(${problems}件)` : ""}${canvaProblem ? `。${canvaProblem}` : ""}`);
         return true;
       } catch (error) {
         notify(errorText(error, "AIサンプルを描けませんでした"));
@@ -209,7 +207,7 @@ export function useAccountDesign(accountId: string) {
         setBusy(null);
       }
     },
-    [accountId, notify, canva.pause]
+    [accountId, notify, canva.refresh]
   );
 
   const adopt = useCallback((next: AccountDesignView) => {
@@ -260,8 +258,11 @@ export function useAccountDesign(accountId: string) {
     setReferenceNote,
     structure,
     setStructure,
-    // A Canva push runs apart from the other work, so it can keep going while the owner does something else.
-    busy: busy ?? (canva.sending ? ("canva" as const) : null),
+    // A Canva push runs on the server, so the owner can keep working here (or leave) while it goes on.
+    busy,
+    canvaSending: canva.sending,
+    /** The template whose pages the server is sending to Canva right now. */
+    canvaSendingId: canva.sendingId,
     aiDrawing,
     applyingId,
     /** What is happening to each template right now (by template id; "new" is a template still being made). */
@@ -284,7 +285,7 @@ export function useAccountDesign(accountId: string) {
     /** The Canva push waiting for Canva's AI allowance, with its countdown, and the actions on it. */
     canvaWait: canva.wait,
     canvaSecondsLeft: canva.secondsLeft,
-    cancelCanvaWait: canva.cancel,
+    cancelCanvaWait: () => void canva.cancel(),
     /** Make a template show what is in Canva now (after the owner edited it there). */
     finalizeFromCanva: (templateId: string): Promise<boolean> => onTemplate(templateId, "Canvaから取り込み中…", async () => {
       setBusy("canva-finalize");
@@ -293,7 +294,7 @@ export function useAccountDesign(accountId: string) {
         setDesign(next);
         setAiSampleEntries(items);
         setAiSampleRevision((revision) => revision + 1);
-        notify("Canvaの内容でテンプレートを確定しました");
+        notify("Canvaの最新版を取り込みました");
         return true;
       } catch (error) {
         notify(errorText(error, "Canvaの内容を取り込めませんでした"));
