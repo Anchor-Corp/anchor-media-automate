@@ -1,9 +1,11 @@
 "use client";
 
 import { designSpecSchema } from "@ama/renderer/src/spec";
+import { templateNotes } from "@ama/shared";
 import { useState } from "react";
 import { Spinner } from "../ui/spinner";
 import { Modal } from "../modals/modal";
+import { HelpTip } from "../ui/help-tip";
 import type { DesignTemplateView } from "../../lib/api";
 import { NumberAlignPicker, type NumberAlign } from "./number-align-picker";
 import type { useAccountDesign } from "./use-account-design";
@@ -31,8 +33,10 @@ export function TemplateEditModal({ state, template, apiReady, onClose }: Templa
   const working = state.busy !== null;
   const initialAlign = numberAlignOf(template);
   const [name, setName] = useState(template.name);
-  const [guideline, setGuideline] = useState(template.guideline);
-  const [referenceNote, setReferenceNote] = useState(template.referenceNote);
+  // Templates made before the guideline was stored with them start from the account's (saved on 保存).
+  const notes = templateNotes(template, { guideline: state.guideline, referenceNote: state.referenceNote });
+  const [guideline, setGuideline] = useState(notes.guideline);
+  const [referenceNote, setReferenceNote] = useState(notes.referenceNote);
   const [numberAlign, setNumberAlign] = useState<NumberAlign>(initialAlign);
   const [regenerating, setRegenerating] = useState(false);
 
@@ -73,15 +77,14 @@ export function TemplateEditModal({ state, template, apiReady, onClose }: Templa
       <div className="stack gap-16">
         <input className="input" aria-label="テンプレート名" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
         <div className="stack gap-8">
-          <h3 className="pane-title">デザインのガイドライン</h3>
+          <div className="row gap-4" style={{ alignItems: "center" }}>
+            <h3 className="pane-title" style={{ margin: 0 }}>デザインのガイドライン</h3>
+            <HelpTip text="「保存」は文章と番号の位置だけを更新します。「ガイドラインで作り直す」は、保存済みの参考画像とこのガイドラインからデザインをもう一度作ります(AI費用が少しかかります)。ページ構成は変わりません。適用中のテンプレートなら、いま使っているデザインにも反映されます。" />
+          </div>
           <textarea className="textarea" rows={5} placeholder="例: 清潔感のある青系。見出しは太く大きく。キーワードは大きくオレンジ+下線" value={guideline} onChange={(e) => setGuideline(e.target.value)} />
           <input className="input" placeholder="参考アカウント (@handle または instagram.com/…) — 出典メモ" value={referenceNote} onChange={(e) => setReferenceNote(e.target.value)} />
         </div>
         <NumberAlignPicker value={numberAlign} onChange={setNumberAlign} />
-        <p className="muted small" style={{ margin: 0 }}>
-          「保存」は文章と番号の位置だけを更新します。「ガイドラインで作り直す」は、保存済みの参考画像とこのガイドラインからデザインをもう一度作ります(AI費用が少しかかります)。ページ構成は変わりません。
-          {" "}適用中のテンプレートなら、いま使っているデザインにも反映されます。
-        </p>
       </div>
     </Modal>
   );

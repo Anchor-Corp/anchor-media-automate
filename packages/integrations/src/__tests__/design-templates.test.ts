@@ -1,4 +1,4 @@
-import { accountDesignSchema, addTemplate, applyTemplate, removeTemplate, renameTemplate, snapshotLive, updateTemplate, MAX_DESIGN_TEMPLATES } from "@ama/shared";
+import { accountDesignSchema, addTemplate, applyTemplate, removeTemplate, renameTemplate, snapshotLive, updateTemplate, templateNotes, MAX_DESIGN_TEMPLATES } from "@ama/shared";
 import { describe, expect, it } from "vitest";
 
 const NOW = "2026-11-30T10:00:00.000Z";
@@ -61,5 +61,15 @@ describe("design templates", () => {
     expect(edited.summary).toBe("new");
     const other = updateTemplate(withOne, "b", { spec: { x: 3 } }, NOW)!;
     expect(other.spec).toEqual(withOne.spec);
+  });
+
+  it("shows the notes a template was made with, and the account's for templates made before they were stored", () => {
+    const design = accountDesignSchema.parse({ spec: { x: 1 }, guideline: "アカウントの指針", referenceNote: "@acct" });
+    const own = addTemplate(design, { name: "A", spec: { x: 1 }, guideline: "青系", referenceNote: "@own" }, "a", NOW).templates[0]!;
+    expect(templateNotes(own, design)).toEqual({ guideline: "青系", referenceNote: "@own" });
+    const old = addTemplate(design, { name: "B", spec: { x: 2 } }, "b", NOW).templates[0]!;
+    expect(templateNotes(old, design)).toEqual({ guideline: "アカウントの指針", referenceNote: "@acct" });
+    const half = { ...old, guideline: "だけ" };
+    expect(templateNotes(half, design)).toEqual({ guideline: "だけ", referenceNote: "@acct" });
   });
 });
