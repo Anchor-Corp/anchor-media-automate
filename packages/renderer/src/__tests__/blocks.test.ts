@@ -73,13 +73,12 @@ describe("thought bubble", () => {
 });
 
 describe("page counter", () => {
-  const counter = (pageCounter: boolean, index: number) =>
-    texts(layoutSlide({ spec: withLayout({ pageCounter }), index, fields: { s1_title: "t", s1_sub: "s", s3_num: "1", s3_head: "h", s3_body: "b" }, handle: "@a" })).find((el) => /^\d+\/\d+$/.test(el.text));
+  const counter = (layout: Record<string, unknown>, index: number) =>
+    texts(layoutSlide({ spec: withLayout(layout), index, fields: { s1_title: "t", s1_sub: "s", s3_num: "1", s3_head: "h", s3_body: "b" }, handle: "@a" })).find((el) => /^\d+\/\d+$/.test(el.text));
 
-  it("shows n/total on content pages only when switched on", () => {
-    expect(counter(true, 3)?.text).toBe("3/8");
-    expect(counter(true, 1)).toBeUndefined();
-    expect(counter(false, 3)).toBeUndefined();
+  it("never shows n/total, even for a design stored when it could be switched on", () => {
+    expect(counter({ pageCounter: true }, 3)).toBeUndefined();
+    expect(counter({}, 3)).toBeUndefined();
   });
 });
 

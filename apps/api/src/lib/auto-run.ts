@@ -1,6 +1,6 @@
 import type { Repository } from "@ama/db";
 import { isAutoRunDue, type Account } from "@ama/shared";
-import { generatePost } from "../routes/creation";
+import { enqueueGeneration, generatePost } from "../routes/creation";
 import { runIdeation } from "../routes/ideation";
 import { createRepo, type Bindings } from "./env";
 
@@ -32,8 +32,10 @@ async function runAccount(env: Bindings, repo: Repository, account: Account): Pr
       ideaId: best.id,
       generationStatus: "pending"
     });
+    // Queued like a post started from the app, so the cron's own time limit cannot cut it off.
     // generatePost never throws: failures are recorded on the post.
-    await generatePost(env, post.id, { ideaId: best.id, accountId: account.id }, "creation");
+    const job = { type: "generate", postId: post.id, input: { ideaId: best.id, accountId: account.id }, kind: "creation" } as const;
+    if (!(await enqueueGeneration(env, job))) await generatePost(env, job.postId, job.input, job.kind);
     return { accountId: account.id, ok: true, postId: post.id };
   } catch (error) {
     return { accountId: account.id, ok: false, error: error instanceof Error ? error.message : "Auto run failed" };

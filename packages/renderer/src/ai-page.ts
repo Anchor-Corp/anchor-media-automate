@@ -188,7 +188,7 @@ export function buildAiPagePrompt(input: AiPagePromptInput): string {
     "TEXT: write EXACTLY this Japanese text, character by character, with the exact kanji and kana given. Do not change, translate, shorten or add words. Every other area of the page must contain NO readable text (no lorem ipsum, no extra labels, no watermark).",
     input.texts.map(describeText).join("\n"),
     numberPlacement(input),
-    input.handle && spec.layout.pageCounter ? `Also show a small page counter "${input.page}/${input.total}" at the top right.` : "",
+    'Draw NO page counter or page number (such as "2/6") anywhere on the page, even if the template or the references show one.',
     `SAFE AREA: keep all text at least 5% away from every edge; the text must be large and instantly readable on a phone.`,
     input.fix && input.fix.length > 0 ? `CORRECTION: the previous attempt drew these texts wrongly. Draw them exactly: ${input.fix.map((text) => `「${text}」`).join(" ")}.` : ""
   ]

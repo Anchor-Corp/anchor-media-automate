@@ -392,3 +392,4 @@ export * from "./emphasis";
 export * from "./design-templates";
 export * from "./sample-fields";
 export * from "./canva-pause";
+export * from "./generation-stall";

@@ -129,7 +129,7 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
         <li>見出しの太さ: {spec.type.headWeight} / 本文: {spec.type.bodyWeight}</li>
         <li>角丸: {spec.layout.radius}px · 枠: {spec.layout.frame} · 装飾: {spec.layout.decor}</li>
         <li>ページの配置: {STRUCTURE_LABEL[spec.layout.structure]}</li>
-        <li>質感: {TEXTURE_LABEL[spec.layout.texture]} · 文字の立体感: {DEPTH_LABEL[spec.type.depth]} · 吹き出し: {spec.layout.bubble ? "あり" : "なし"} · ページ数表示: {spec.layout.pageCounter ? "あり" : "なし"}</li>
+        <li>質感: {TEXTURE_LABEL[spec.layout.texture]} · 文字の立体感: {DEPTH_LABEL[spec.type.depth]} · 吹き出し: {spec.layout.bubble ? "あり" : "なし"}</li>
         <li>番号の位置: {spec.layout.numberAlign} · 見出しの下線: {spec.type.underlineHeads ? "あり" : "なし"}</li>
         <li>投稿ごとの変化: {VARIETY_LABEL[spec.layout.variety]}</li>
         {Object.keys(spec.roles).length > 0 ? (

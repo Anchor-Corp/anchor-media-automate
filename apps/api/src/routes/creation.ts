@@ -105,7 +105,9 @@ export async function generatePost(
         costUsd,
         structure
       }),
-      postType: deck.postType
+      postType: deck.postType,
+      // The Canva step runs next (in its own queue job when there is a queue).
+      generationStatus: "rendering"
     });
     const run: AgentRun = {
       id: `run_${crypto.randomUUID()}`,
@@ -119,7 +121,10 @@ export async function generatePost(
     // Only images that are no longer used go away (a single-page run keeps the other pages' images).
     const kept = new Set(images.map((image) => image.assetId));
     await discardGeneratedImages(repo, env.IMAGE_ASSETS, stored.images.filter((image) => !kept.has(image.assetId)));
-    if (post) await renderPost(repo, createCanva(env, repo), post, { imageBucket: env.IMAGE_ASSETS, openAiApiKey: env.OPENAI_API_KEY });
+    if (!post) return;
+    // The render gets its own invocation, so neither half has to fit the copy and the drawing into one run.
+    if (await enqueueGeneration(env, { type: "render", postId })) return;
+    await renderPost(repo, createCanva(env, repo), post, { imageBucket: env.IMAGE_ASSETS, openAiApiKey: env.OPENAI_API_KEY });
   } catch (error) {
     // renderPost already marks its own failures; this covers agent failures.
     await repo.updatePost(postId, { generationStatus: "failed", generationError: errorMessage(error) });
@@ -144,14 +149,18 @@ export async function runGenerationJob(env: Bindings, job: GenerationJob): Promi
 }
 
 /**
- * Hand a job to the queue, which runs it in its own invocation (up to 15 minutes). Runtimes without the
- * queue binding (local dev, tests) fall back to running it after the response, or inline.
+ * Hand a job to the queue, which runs it in its own invocation (up to 15 minutes), independent of whoever
+ * started it: the page that asked may be closed. False when there is no queue binding (local dev, tests).
  */
+export async function enqueueGeneration(env: Bindings, job: GenerationJob): Promise<boolean> {
+  if (!env.GENERATION_QUEUE) return false;
+  await env.GENERATION_QUEUE.send(job);
+  return true;
+}
+
+/** Queue the job; without a queue, run it after the response, or inline. */
 async function runInBackground(c: { env: Bindings; executionCtx: { waitUntil(promise: Promise<unknown>): void } }, job: GenerationJob): Promise<void> {
-  if (c.env.GENERATION_QUEUE) {
-    await c.env.GENERATION_QUEUE.send(job);
-    return;
-  }
+  if (await enqueueGeneration(c.env, job)) return;
   const task = runGenerationJob(c.env, job);
   try {
     c.executionCtx.waitUntil(task);

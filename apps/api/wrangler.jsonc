@@ -24,8 +24,11 @@
   ],
   "queues": {
     "producers": [{ "binding": "GENERATION_QUEUE", "queue": "anchor-media-generation" }],
-    "consumers": [{ "queue": "anchor-media-generation", "max_batch_size": 1, "max_retries": 0 }]
+    // A job is retried only when its invocation was cut off (finished jobs are always acked).
+    "consumers": [{ "queue": "anchor-media-generation", "max_batch_size": 1, "max_retries": 2, "retry_delay": 30 }]
   },
+  // Drawing and rendering a deck needs more than the default 30 s of CPU.
+  "limits": { "cpu_ms": 300000 },
   "triggers": {
     "crons": ["0 * * * *", "*/10 * * * *"]
   },
