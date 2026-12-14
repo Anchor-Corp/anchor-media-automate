@@ -1,6 +1,6 @@
 import type { Repository } from "@ama/db";
 import type { CanvaClient } from "@ama/integrations";
-import { PPTX_MIME, canvaDeckPlan, canvaPageNumbers, designSpecSchema, ensureReadable, parseAiPageFile, renderDeckPptx } from "@ama/renderer";
+import { canvaDeckPlan, canvaPageNumbers, parseAiPageFile } from "@ama/renderer";
 import { updateTemplate, type Account, type DesignTemplate, type TemplateCanva } from "@ama/shared";
 import type { TemplateRef } from "./ai-pages";
 import { copyAiSamples, sampleKey } from "./ai-samples";
@@ -8,15 +8,9 @@ import { LIVE_SCOPE, sampleFolder } from "./sample-keys";
 
 /**
  * A template's sample pages as one multi-page Canva design. The AI draws the pages, they are sent to Canva
- * (one design, one page per drawn page), the owner may edit them there, and posts read them back as the
+ * (one design, one page per drawn page, with the text of each page as editable layers), the owner may edit them there, and posts read them back as the
  * approved template. Canva cannot update a design it already holds, so sending again makes a new design.
  */
-
-function toDataUrl(bytes: Uint8Array, contentType: string): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return `data:${contentType};base64,${btoa(binary)}`;
-}
 
 /** FNV-1a over the picture's bytes: changes when the owner edits the page in Canva. */
 export function bytesHash(bytes: Uint8Array): string {
@@ -64,14 +58,9 @@ export async function pushTemplateToCanva(input: PushToCanvaInput): Promise<Temp
   const plan = canvaDeckPlan(template.structure, [...pictures.keys()]);
   if (plan.pages.length === 0) return null;
 
-  const spec = ensureReadable(designSpecSchema.parse(template.spec));
-  const pageImages: Record<number, string> = {};
-  plan.pages.forEach((page, index) => {
-    const picture = pictures.get(page)!;
-    pageImages[index + 1] = toDataUrl(picture.bytes, picture.contentType);
-  });
-  const pptx = await renderDeckPptx({ spec, fields: {}, handle: input.account.instagramHandle, images: {}, structure: plan.structure, title: template.name, pageImages });
-  const { designId, editUrl } = await input.canva.importFile({ title: template.name, bytes: pptx, mimeType: PPTX_MIME });
+  // Canva splits each picture into its text, objects and background (Magic Layers), so the owner can edit the text there.
+  const images = plan.pages.map((page) => ({ name: `${template.name} ${page}`, bytes: pictures.get(page)!.bytes }));
+  const { designId, editUrl } = await input.canva.editableDesignFromImages({ title: template.name, images });
   const canva: TemplateCanva = { designId, editUrl, pages: plan.pages, syncedAt: input.now };
   const next = updateTemplate(design, template.id, { canva }, input.now);
   if (next) await input.repo.updateAccountDesign(input.account.id, next);
