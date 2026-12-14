@@ -97,6 +97,7 @@ export function DesignPage() {
           aiSamples={state.aiSamples}
           aiDrawing={state.aiDrawing}
           onDrawSample={(templateId, pages, force) => state.drawAiSamples(templateId, pages, force)}
+          onSendToCanva={(templateId) => state.sendToCanva(templateId)}
           onClose={() => setViewingId(null)}
         />
       ) : null}

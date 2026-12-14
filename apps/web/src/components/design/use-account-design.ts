@@ -30,6 +30,7 @@ import {
   setDesignReferencePage,
   type DesignBackground,
   getAccountDesign,
+  sendTemplateToCanva,
   saveAccountDesignNotes,
   saveAccountStructure,
   type AccountDesignView
@@ -39,7 +40,7 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-export type DesignBusy = "ai-mode" | "ai-samples" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
+export type DesignBusy = "ai-mode" | "ai-samples" | "canva" | "character" | "template" | "analyze" | "references" | "backgrounds" | "save" | "structure" | "structure-save" | null;
 
 /** A saved reference screenshot and the page of the carousel it shows (null = not said). */
 export type SavedReference = { name: string; page: number | null; url: string };
@@ -174,10 +175,14 @@ export function useAccountDesign(accountId: string) {
       setBusy("ai-samples");
       setAiDrawing({ scope, pages: pages ?? [] });
       try {
-        const { items, costUsd, warnings } = await generateAiSamples(accountId, scope, pages, force);
+        const { items, costUsd, warnings, canva } = await generateAiSamples(accountId, scope, pages, force);
         setAiSampleEntries(items);
         setAiSampleRevision((revision) => revision + 1);
-        notify(`AIでサンプルを描きました(約$${costUsd.toFixed(2)})${warnings.length > 0 ? `。文字が崩れたページがあるかもしれません(${warnings.length}件)` : ""}`);
+        // The template's pages were sent to Canva: show its link.
+        if (canva) await getAccountDesign(accountId).then(({ design: loaded }) => setDesign(loaded)).catch(() => undefined);
+        const problems = warnings.filter((warning) => !warning.startsWith("Canva:")).length;
+        const canvaProblem = warnings.find((warning) => warning.startsWith("Canva:"));
+        notify(`AIでサンプルを描きました(約$${costUsd.toFixed(2)})${canva ? "。Canvaにも送りました" : ""}${problems > 0 ? `。文字が崩れたページがあるかもしれません(${problems}件)` : ""}${canvaProblem ? `。${canvaProblem}` : ""}`);
         return true;
       } catch (error) {
         notify(errorText(error, "AIサンプルを描けませんでした"));
@@ -254,6 +259,21 @@ export function useAccountDesign(accountId: string) {
     /** Sample page pictures drawn by the AI design mode, by scope and page. */
     aiSamples,
     drawAiSamples,
+    /** Send a template's drawn pages to Canva again. */
+    sendToCanva: async (templateId: string): Promise<boolean> => {
+      setBusy("canva");
+      try {
+        const { design: next } = await sendTemplateToCanva(accountId, templateId);
+        setDesign(next);
+        notify("Canvaにサンプルページを送りました");
+        return true;
+      } catch (error) {
+        notify(errorText(error, "Canvaに送れませんでした"));
+        return false;
+      } finally {
+        setBusy(null);
+      }
+    },
     /** Background artwork per page role, as urls. */
     backgrounds,
     backgroundCount: backgroundEntries.length,

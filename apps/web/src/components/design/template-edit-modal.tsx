@@ -85,6 +85,12 @@ export function TemplateEditModal({ state, template, apiReady, onClose }: Templa
           <input className="input" placeholder="参考アカウント (@handle または instagram.com/…) — 出典メモ" value={referenceNote} onChange={(e) => setReferenceNote(e.target.value)} />
         </div>
         <NumberAlignPicker value={numberAlign} onChange={setNumberAlign} />
+        {template.canva ? (
+          <div className="row gap-8" style={{ alignItems: "center" }}>
+            <a className="btn outline sm" href={template.canva.editUrl} target="_blank" rel="noreferrer">Canvaで開く</a>
+            <HelpTip text="AIが描いたページはCanvaにも入っています。Canvaで直すと、これから作る投稿はその内容を参考にします。AIで描き直すと新しいCanvaデザインに変わり、Canvaで直した内容は引き継がれません。" />
+          </div>
+        ) : null}
       </div>
     </Modal>
   );

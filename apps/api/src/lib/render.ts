@@ -4,6 +4,7 @@ import { PPTX_MIME, renderDeckPptx, resolvePostDesign } from "@ama/renderer";
 import { DEFAULT_STRUCTURE, addCost, deckExtrasFrom, parseDeckSlides, slidesJsonWith } from "@ama/shared";
 import type { AccountDesign, Post, SlideImage } from "@ama/shared";
 import { ensureAiPages } from "./ai-pages";
+import { loadCanvaTemplateRefs } from "./canva-template";
 import { loadBackgroundImages } from "./design-backgrounds";
 import { imageAssetKey } from "./image-assets";
 
@@ -80,6 +81,15 @@ export async function renderPost(
       // AI design mode: each page is drawn as one picture (only changed pages are drawn again).
       let pageImages: Record<number, string> | undefined;
       if (account.design?.aiMode.enabled && options.imageBucket) {
+        // The active template's Canva design (edited by hand or not) is the approved template, when it has one.
+        const activeTemplate = account.design.templates.find((item) => item.id === account.design?.activeTemplateId);
+        const templateRefs =
+          account.design.aiMode.fromTemplate && activeTemplate?.canva
+            ? await loadCanvaTemplateRefs(canva, activeTemplate).catch((error) => {
+                console.error(`canva template ${activeTemplate.id}: ${errorMessage(error)}; using the stored samples`);
+                return [];
+              })
+            : [];
         const ai = await ensureAiPages({
           repo,
           bucket: options.imageBucket,
@@ -91,7 +101,8 @@ export async function renderPost(
           spec: design,
           images: extras.images,
           previous: extras.aiPages,
-          fromTemplate: true
+          fromTemplate: true,
+          templateRefs
         });
         pageImages = ai.pictures;
         for (const warning of ai.warnings) console.error(`ai design ${post.id}: ${warning}`);

@@ -27,7 +27,8 @@ import {
   updateTemplate
 } from "@ama/shared";
 import { z } from "zod";
-import { createRepo, type Bindings } from "../lib/env";
+import { createCanva, createRepo, type Bindings } from "../lib/env";
+import { pushTemplateToCanva } from "../lib/canva-template";
 import {
   backgroundKey,
   deleteBackgrounds,
@@ -571,10 +572,39 @@ accountRoutes.post("/accounts/:id/design/ai-samples", async (c) => {
   try {
     const result = await generateAiSamples({ repo, bucket, openAiApiKey: c.env.OPENAI_API_KEY, account, scope: parsed.data.scope, pages: parsed.data.pages, force: parsed.data.force });
     if (!result) return c.json({ error: "Template not found" }, 404);
-    await repo.updateAccountDesign(account.id, { ...account.design, analysisCostUsd: account.design.analysisCostUsd + result.costUsd });
-    return c.json({ items: await listAiSamples(bucket, account.id), costUsd: result.costUsd, warnings: result.warnings });
+    const withCost = { ...account.design, analysisCostUsd: account.design.analysisCostUsd + result.costUsd };
+    await repo.updateAccountDesign(account.id, withCost);
+    // A template's samples also go to Canva as one design (a failure there never loses the drawn pictures).
+    const warnings = [...result.warnings];
+    let canva = null;
+    if (parsed.data.scope !== LIVE_SCOPE) {
+      try {
+        canva = await pushTemplateToCanva({ repo, bucket, canva: createCanva(c.env, repo), account: { ...account, design: withCost }, templateId: parsed.data.scope, now: new Date().toISOString() });
+      } catch (error) {
+        warnings.push(`Canva: ${error instanceof Error ? error.message : "could not send the pages"}`);
+      }
+    }
+    return c.json({ items: await listAiSamples(bucket, account.id), costUsd: result.costUsd, warnings, canva });
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : "Could not draw the samples" }, 502);
+  }
+});
+
+/** Send a template's drawn sample pages to Canva again (a new design; edits made in the old one are not carried over). */
+accountRoutes.post("/accounts/:id/design/templates/:templateId/canva", async (c) => {
+  const bucket = c.env.IMAGE_ASSETS;
+  if (!bucket) return c.json({ error: "Image storage (R2 IMAGE_ASSETS) is not configured" }, 503);
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id"));
+  if (!account?.design) return c.json({ error: "Account not found" }, 404);
+  const templateId = c.req.param("templateId");
+  if (!account.design.templates.some((template) => template.id === templateId)) return c.json({ error: "Template not found" }, 404);
+  try {
+    const canva = await pushTemplateToCanva({ repo, bucket, canva: createCanva(c.env, repo), account, templateId, now: new Date().toISOString() });
+    if (!canva) return c.json({ error: "先にAIでサンプルページを描いてください" }, 409);
+    return c.json({ design: designView((await repo.getAccount(account.id))?.design), canva });
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : "Could not send the pages to Canva" }, 502);
   }
 });
 

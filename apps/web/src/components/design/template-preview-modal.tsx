@@ -20,11 +20,13 @@ interface TemplatePreviewModalProps {
   aiDrawing: { scope: string; pages: readonly number[] } | null;
   /** `force`: draw again even if the pictures already show this copy and look. */
   onDrawSample: (templateId: string, pages?: number[], force?: boolean) => Promise<boolean>;
+  /** Send the drawn pages to Canva again (a new design). */
+  onSendToCanva: (templateId: string) => Promise<boolean>;
   onClose: () => void;
 }
 
 /** Every page of a saved template, with the buttons that draw its pages with the AI. */
-export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds, aiSamples, aiDrawing, onDrawSample, onClose }: TemplatePreviewModalProps) {
+export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds, aiSamples, aiDrawing, onDrawSample, onSendToCanva, onClose }: TemplatePreviewModalProps) {
   const spec = ensureReadable(designSpecSchema.parse(template.spec));
   const pages = template.structure.map((_, index) => index + 1);
   const drawing = aiDrawing?.scope === template.id;
@@ -40,6 +42,13 @@ export function TemplatePreviewModal({ template, handle, aiOn, busy, backgrounds
       footer={
         <>
           <button className="btn outline" onClick={onClose}>閉じる</button>
+          {aiOn && hasSamples ? (
+            template.canva ? (
+              <a className="btn outline" href={template.canva.editUrl} target="_blank" rel="noreferrer">Canvaで開く</a>
+            ) : (
+              <button className="btn outline" disabled={busy} onClick={() => void onSendToCanva(template.id)}>Canvaに送る</button>
+            )
+          ) : null}
           {aiOn ? (
             <button className="btn primary" disabled={busy} onClick={() => void onDrawSample(template.id, pages, hasSamples)}>
               {drawing ? <><Spinner />AIで描いています…</> : hasSamples ? `AIで全${pages.length}ページを描き直す` : `AIで全${pages.length}ページを描く`}

@@ -11,3 +11,4 @@ export * from "./structure";
 export * from "./palette";
 export * from "./texture";
 export * from "./ai-page";
+export * from "./canva-deck";

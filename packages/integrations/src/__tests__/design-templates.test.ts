@@ -72,4 +72,17 @@ describe("design templates", () => {
     const half = { ...old, guideline: "だけ" };
     expect(templateNotes(half, design)).toEqual({ guideline: "だけ", referenceNote: "@acct" });
   });
+
+  it("keeps the Canva deck of a template through other edits and replaces it when pushed again", () => {
+    const design = addTemplate(live(), { name: "A", spec: { x: 1 } }, "a", NOW);
+    const first = { designId: "D1", editUrl: "https://www.canva.com/design/D1/edit", pages: [1, 3, 6], syncedAt: NOW };
+    const linked = updateTemplate(design, "a", { canva: first }, NOW)!;
+    expect(linked.templates[0]!.canva).toEqual(first);
+    const renamed = updateTemplate(linked, "a", { name: "B" }, NOW)!;
+    expect(renamed.templates[0]!.canva).toEqual(first);
+    const second = { ...first, designId: "D2" };
+    expect(updateTemplate(renamed, "a", { canva: second }, NOW)!.templates[0]!.canva?.designId).toBe("D2");
+    expect(design.templates[0]!.canva).toBeUndefined();
+  });
 });
+
