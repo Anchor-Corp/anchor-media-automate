@@ -35,7 +35,7 @@ export function DesignActivity({ busy, canvaWait, canvaSecondsLeft, onSendNow, o
       {busyText ? (
         <div className="status-box" style={{ margin: 0, alignItems: "center" }}>
           <Spinner />
-          <span>{busyText}<span className="muted small"> — この画面を閉じても処理は続きます(ページは開いたままにしてください)</span></span>
+          <span>{busyText}<span className="muted small"> — 終わるまでこのページを開いたままにしてください。別のページへ移動したりタブを閉じたりすると止まります(ポップアップは閉じても大丈夫です)</span></span>
         </div>
       ) : null}
       {canvaWait ? (
