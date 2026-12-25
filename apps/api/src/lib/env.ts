@@ -11,10 +11,6 @@ export type Bindings = {
   /** Seed only. Once canva_tokens is populated the DB row wins (Canva rotates the token). */
   CANVA_REFRESH_TOKEN?: string;
   ALLOWED_ORIGIN?: string;
-  /** Shared login password (12+ characters). Without it every route but /health answers 503. */
-  APP_PASSWORD?: string;
-  /** Limits login attempts per IP address. Unset locally. */
-  LOGIN_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   REFERENCE_FILES?: R2Bucket;
   /** Uploaded slide images placed into Canva autofill image fields. */
   IMAGE_ASSETS?: R2Bucket;

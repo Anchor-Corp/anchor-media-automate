@@ -9,7 +9,7 @@ AI がアイデア出しからカルーセル投稿(コピー・画像・デザ�
 - Own slide renderer: DesignSpec → HTML preview + PPTX (`packages/renderer`)
 - Shared API/domain types (`packages/shared`)
 
-The dashboard and its API need a login: one shared password, set as `APP_PASSWORD` (12+ characters; `apps/api/.dev.vars` locally, `wrangler secret put APP_PASSWORD` in `apps/api` for production). Without it the API answers 503 to everything but `/api/health`. A login lasts 30 days; changing the password logs everyone out.
+No auth is included yet.
 Design: https://app.paper.design/file/01M5YW2D2RJBNJBQWEV0H6JCBJ/p-1-0
 
 ## How a post is made
@@ -97,7 +97,6 @@ When both variables are set, API routes use Turso. Otherwise, they use the mock 
 - `pnpm typecheck` - type check all workspaces
 - `pnpm --filter @ama/web build` - build dashboard
 - `pnpm --filter @ama/api build` - worker dry-run deploy build
-- `pnpm --filter @ama/api test` - API login tests
 - `pnpm --filter @ama/renderer test` - renderer tests
 - `pnpm --filter @ama/renderer poc` - render sample slides locally for a visual check
 

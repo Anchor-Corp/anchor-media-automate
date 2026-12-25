@@ -32,8 +32,6 @@
   "triggers": {
     "crons": ["0 * * * *", "*/10 * * * *"]
   },
-  // Login attempts: 10 a minute per IP address (see lib/auth.ts).
-  "ratelimits": [{ "name": "LOGIN_LIMITER", "namespace_id": "3201", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
     "ALLOWED_ORIGIN": "https://anchor-media.anchor-ltd.tech"
   }
