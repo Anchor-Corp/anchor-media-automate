@@ -54,7 +54,7 @@ export async function clearCanvaPush(bucket: R2Bucket, accountId: string, templa
 }
 
 /** The template's pages are being sent right now (a push waiting for Canva's AI allowance does not count). */
-export async function isPushingToCanva(bucket: R2Bucket, accountId: string, templateId: string): Promise<boolean> {
+async function isPushingToCanva(bucket: R2Bucket, accountId: string, templateId: string): Promise<boolean> {
   const push = await readPush(bucket, accountId, templateId);
   const state = push ? canvaPushView(push, new Date()).state : null;
   return state === "queued" || state === "sending";

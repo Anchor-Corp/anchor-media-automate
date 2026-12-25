@@ -94,7 +94,6 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
   const { spec, structure } = design;
   const samplePages = samplePagesFor(structure, references);
   const aiOn = design.aiMode.enabled;
-  const active = design.templates.find((template) => template.id === design.activeTemplateId);
   const hasAiSamples = Object.keys(aiSamples).length > 0;
   return (
     <div className="stack gap-16">
@@ -102,15 +101,12 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
         <p className="muted small" style={{ margin: 0 }}>
           {design.hasDesign ? design.summary || "デザインが設定されています" : "まだデザインがありません。標準のデザインで生成されます"}
         </p>
-        {design.analysisCostUsd > 0 ? <p className="muted small" style={{ margin: 0 }}>作成コスト ${design.analysisCostUsd.toFixed(3)}</p> : null}
       </div>
       <DesignColors
         spec={spec}
         pageCount={structure.length}
         aiOn={aiOn}
         disabled={recolorDisabled}
-        templateName={active?.name}
-        hasCanva={active?.canva !== undefined}
         onSave={design.hasDesign ? onRecolor : undefined}
         renderPreview={(draft) =>
           samplePagesFor(structure, []).map((page) => (

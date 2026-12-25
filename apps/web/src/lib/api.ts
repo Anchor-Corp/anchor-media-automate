@@ -16,7 +16,7 @@ import type {
   SlideFields
 } from "@ama/shared";
 
-import type { CanvaPush, SlideRole } from "@ama/shared";
+import type { CanvaPush, RecolorJobStatus, SlideRole } from "@ama/shared";
 import type { ThemeColors } from "@ama/renderer/src/recolor";
 import type { DesignSpec } from "@ama/renderer/src/spec";
 
@@ -299,11 +299,11 @@ export async function listAiSamples(accountId: string) {
 }
 
 /** Draw the sample pages of the live design (`scope: "live"`) or of one template. Slow: it calls the image model. */
-/** `force` draws again even when the pictures already show the current copy and look. `colors` draws the live design in new colors, kept apart until they are saved. */
-export async function generateAiSamples(accountId: string, scope: string, pages?: number[], force?: boolean, colors?: ThemeColors) {
+/** `force` draws again even when the pictures already show the current copy and look. */
+export async function generateAiSamples(accountId: string, scope: string, pages?: number[], force?: boolean) {
   return request<{ items: AiSample[]; costUsd: number; warnings: string[]; canvaPush?: CanvaPush | null }>(`/accounts/${accountId}/design/ai-samples`, {
     method: "POST",
-    body: JSON.stringify({ scope, pages, force, colors })
+    body: JSON.stringify({ scope, pages, force })
   });
 }
 
@@ -354,9 +354,19 @@ export async function applyDesignTemplate(accountId: string, templateId: string)
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}/apply`, { method: "POST" });
 }
 
-/** Change the colors of the live design and of the template in use (with the AI design mode on, once every page is drawn in them). */
+/** Save the live design in other colors as a new template in use. A job means the server is drawing its pages first; null means it is done. */
 export async function recolorAccountDesign(accountId: string, colors: ThemeColors) {
-  return request<{ design: AccountDesignView; warning?: string }>(`/accounts/${accountId}/design/recolor`, { method: "POST", body: JSON.stringify(colors) });
+  return request<{ job: RecolorJobStatus | null }>(`/accounts/${accountId}/design/recolor`, { method: "POST", body: JSON.stringify(colors) });
+}
+
+/** The color change the server is running or has ended. */
+export async function getRecolorJob(accountId: string) {
+  return request<{ job: RecolorJobStatus | null }>(`/accounts/${accountId}/design/recolor`);
+}
+
+/** Clear a color change that ended, after showing it. */
+export async function clearRecolorJob(accountId: string) {
+  return request<{ ok: boolean }>(`/accounts/${accountId}/design/recolor`, { method: "DELETE" });
 }
 
 export type DesignTemplateEdit = {
