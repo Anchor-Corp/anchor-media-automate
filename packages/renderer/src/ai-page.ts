@@ -1,5 +1,6 @@
 import { ROLE_FIELDS, parseEmphasis, roleOf, stripEmphasis, type SlideRole } from "@ama/shared";
 import { usageOf, type ChatResponse, type ModelUsage } from "./nl";
+import type { ColorChange } from "./recolor-picture";
 import type { DesignSpec } from "./spec";
 
 /**
@@ -198,6 +199,21 @@ export function buildAiPagePrompt(input: AiPagePromptInput): string {
     'Draw NO page counter or page number (such as "2/6") anywhere on the page, even if the template or the references show one.',
     `SAFE AREA: keep all text at least 5% away from every edge; the text must be large and instantly readable on a phone.`,
     input.fix && input.fix.length > 0 ? `CORRECTION: the previous attempt drew these texts wrongly. Draw them exactly: ${input.fix.map((text) => `「${text}」`).join(" ")}.` : ""
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+/** The prompt that changes only the colors of a finished page (the one attached picture), for pages that cannot be recolored in place. */
+export function buildRecolorPrompt(changes: readonly ColorChange[], fix: readonly string[] = []): string {
+  const changed = changes.filter(({ from, to }) => from !== to);
+  const kept = changes.filter(({ from, to }) => from === to);
+  return [
+    "Edit the attached picture: change ONLY its colors. This is a recolor, not a redesign.",
+    `Replace these colors everywhere, including their lighter and darker shades: ${changed.map(({ from, to }) => `${from} becomes ${to}`).join("; ")}.${kept.length > 0 ? ` Keep these colors: ${kept.map(({ from }) => from).join(", ")}.` : ""}`,
+    "Keep everything else identical: layout, positions, sizes, line breaks, typefaces, outlines, shadows, frame and its thickness, illustrations, people, emoji and every Japanese character. Add nothing, remove nothing, move nothing.",
+    "Keep skin, hair and emoji in their natural colors. Where a text would no longer stand out from its new background, make only that text lighter or darker.",
+    fix.length > 0 ? `CORRECTION: the previous attempt changed these texts. Draw them exactly: ${fix.map((text) => `「${text}」`).join(" ")}.` : ""
   ]
     .filter((part) => part !== "")
     .join("\n\n");

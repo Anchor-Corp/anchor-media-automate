@@ -76,7 +76,7 @@ export function shiftColor(color: string, from: string, to: string): string {
 }
 
 /** Colors of the text effects, which follow whichever theme color they are a shade of. */
-const TYPE_COLOR_KEYS = ["emphasisColor", "boxFill", "boxInk", "depthColor", "depthAccent"] as const;
+export const TYPE_COLOR_KEYS = ["emphasisColor", "boxFill", "boxInk", "depthColor", "depthAccent"] as const;
 
 /**
  * The design with the owner's colors. Page overrides (a cover with its own background) and text effects
