@@ -666,9 +666,3 @@ details[open] > summary { margin-bottom: 8px; }
 .help-tip:hover, .help-tip:focus-visible { color: var(--accent); outline: none; }
 .help-tip-bubble { display: none; position: absolute; top: calc(100% + 6px); left: -8px; z-index: 30; width: max-content; max-width: min(320px, 70vw); padding: 10px 12px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 400; line-height: 1.6; white-space: normal; box-shadow: 0 6px 20px rgba(19, 32, 44, 0.25); }
 .help-tip:hover .help-tip-bubble, .help-tip:focus-visible .help-tip-bubble { display: block; }
-
-/* Login */
-.login-screen { position: fixed; inset: 0; z-index: 100; background: var(--gray); display: grid; place-items: center; padding: 24px; }
-.login-card { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 28px; width: 360px; max-width: 100%; display: flex; flex-direction: column; gap: 18px; }
-.rail-logout { font-size: 10px; color: var(--muted); padding: 6px 2px; }
-.rail-logout:hover { color: var(--ink); }
