@@ -4,12 +4,14 @@ import {
   AI_PAGE_SIZE,
   AI_PAGE_SIZE_FALLBACK,
   buildAiPagePrompt,
+  buildRecolorPrompt,
   expectedTexts,
   missingTexts,
   pageTexts,
   parseAiPageFile,
   pickTemplatePage,
   readPageText,
+  type ColorChange,
   type DesignSpec
 } from "@ama/renderer";
 import { roleOf, type Account, type AiPage, type SlideImage, type SlideRole } from "@ama/shared";
@@ -75,6 +77,8 @@ export interface AiPagesInput {
    * approved template pages instead of the stored sample pictures.
    */
   templateRefs?: readonly TemplateRef[];
+  /** Change only the colors of the template page of the same number, as listed for its role, instead of drawing a new page. */
+  repaint?: (role: SlideRole) => readonly ColorChange[];
 }
 
 /** One approved template page, already loaded: `hash` changes whenever the picture does. */
@@ -203,8 +207,9 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
     const pictureId = slotImage && slotImage.assetId !== characterId ? slotImage.assetId : null;
     const templatePage = pickTemplatePage(templatePages.map((entry) => entry.page), structure, page);
     const template = templatePage === null ? null : templatePages.find((entry) => entry.page === templatePage) ?? null;
-    // With an approved template page attached, one style reference is enough.
-    const styles = pickStyleReferences(styleFiles, structure, page).slice(0, template ? 1 : MAX_STYLE_REFERENCES);
+    const changes = template?.page === page ? input.repaint?.(role) : undefined;
+    // With an approved template page attached, one style reference is enough; a repaint needs only the page itself.
+    const styles = changes ? [] : pickStyleReferences(styleFiles, structure, page).slice(0, template ? 1 : MAX_STYLE_REFERENCES);
     const hash = fingerprint({
       texts,
       role,
@@ -215,7 +220,9 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
       styles: styles.map((file) => file.name),
       template: template ? `${template.page}-${template.hash}` : null,
       look: [input.spec.theme, input.spec.type, input.spec.layout],
-      guideline: design?.guideline ?? ""
+      guideline: design?.guideline ?? "",
+      // Only when set: another key would have every stored picture drawn again.
+      ...(changes ? { repaint: changes } : {})
     });
 
     const kept = input.previous.find((entry) => entry.page === page && entry.hash === hash);
@@ -227,8 +234,8 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
 
     const templateRef: ReferenceImage | null = template ? await template.load() : null;
     const references: ReferenceImage[] = styles.map((file) => ({ bytes: file.bytes, contentType: file.contentType, name: file.name }));
-    const characterRef = characterId ? await assetReference(input.repo, input.bucket, characterId, "character.png") : null;
-    const pictureRef = pictureId ? await assetReference(input.repo, input.bucket, pictureId, "picture.png") : null;
+    const characterRef = characterId && !changes ? await assetReference(input.repo, input.bucket, characterId, "character.png") : null;
+    const pictureRef = pictureId && !changes ? await assetReference(input.repo, input.bucket, pictureId, "picture.png") : null;
     // The approved template page goes first: the prompt calls the first image the template.
     if (templateRef) references.unshift(templateRef);
     if (characterRef) references.push(characterRef);
@@ -236,7 +243,7 @@ export async function ensureAiPages(input: AiPagesInput): Promise<AiPagesResult>
 
     const expected = expectedTexts(texts);
     const promptFor = (fix: readonly string[]) =>
-      buildAiPagePrompt({
+      changes ? buildRecolorPrompt(changes, fix) : buildAiPagePrompt({
         role,
         page,
         total: structure.length,

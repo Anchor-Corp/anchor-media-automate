@@ -1,7 +1,7 @@
 import type { Repository } from "@ama/db";
-import { designSpecSchema, ensureReadable, parseAiPageFile, recolorSpec, type ThemeColors } from "@ama/renderer";
-import { addRecoloredVersion, appliedTemplate, sampleFieldsFor, type Account, type AccountDesign, type AiPage, type SlideRole } from "@ama/shared";
-import { ensureAiPages, type TemplateRef } from "./ai-pages";
+import { canRecolorPicture, designSpecSchema, ensureReadable, parseAiPageFile, pictureColorChanges, recolorPicture, recolorSpec, type DesignSpec, type ThemeColors } from "@ama/renderer";
+import { addRecoloredVersion, appliedTemplate, roleOf, sampleFieldsFor, type Account, type AccountDesign, type AiPage, type SlideRole } from "@ama/shared";
+import { aiPageKey, ensureAiPages, fingerprint, type TemplateRef } from "./ai-pages";
 import { LIVE_SCOPE, RECOLOR_SCOPE, sampleFolder } from "./sample-keys";
 
 export { LIVE_SCOPE, RECOLOR_SCOPE };
@@ -125,6 +125,30 @@ export interface GenerateAiSamplesInput {
   force?: boolean;
 }
 
+/**
+ * The approved pages with only their colors changed, stored in the recolor scope. Pages without a picture, or whose
+ * colors cannot be changed in place, are left out: the image model draws those.
+ */
+async function recolorStoredPages(bucket: R2Bucket, accountId: string, refs: readonly TemplateRef[], pages: readonly number[], structure: readonly SlideRole[], before: DesignSpec, after: DesignSpec): Promise<AiPage[]> {
+  const done: AiPage[] = [];
+  // One after the other: a decoded page takes several MB of the worker's memory.
+  for (const page of pages) {
+    const ref = refs.find((entry) => entry.page === page);
+    const role = roleOf(structure, page);
+    if (!ref || !canRecolorPicture(before, after, role)) continue;
+    const changes = pictureColorChanges(before, after, role);
+    try {
+      const hash = fingerprint({ recolored: ref.hash, changes });
+      const key = aiPageKey(`sample/${accountId}/${RECOLOR_SCOPE}`, page, hash);
+      await bucket.put(key, recolorPicture(ref.bytes, changes), { httpMetadata: { contentType: "image/png" } });
+      done.push({ page, key, hash });
+    } catch (error) {
+      console.error(`recolor page ${page}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return done;
+}
+
 /** Draw the sample pages of a scope. Null when the template does not exist. */
 export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<{ costUsd: number; warnings: string[]; pages: AiPage[] } | null> {
   const { account, scope } = input;
@@ -148,6 +172,11 @@ export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<
   const sources = scope === RECOLOR_SCOPE ? [inUse, LIVE_SCOPE] : [drawnFrom?.recoloredFrom, scope];
   const templateRefs = spec.theme.ownerColors ? await repaintSource(input.bucket, account.id, sources) : [];
 
+  const before = scope === RECOLOR_SCOPE ? ensureReadable(designSpecSchema.parse(account.design?.spec ?? {})) : null;
+  const recolored = before ? await recolorStoredPages(input.bucket, account.id, templateRefs, onlyPages, structure, before, spec) : [];
+  const toDraw = onlyPages.filter((page) => !recolored.some((entry) => entry.page === page));
+  if (toDraw.length === 0) return { costUsd: 0, warnings: [], pages: recolored };
+
   const result = await ensureAiPages({
     repo: input.repo,
     bucket: input.bucket,
@@ -159,8 +188,9 @@ export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<
     spec,
     images: [],
     previous: input.force ? [] : await storedPictures(input.bucket, account.id, scope),
-    onlyPages,
-    templateRefs
+    onlyPages: toDraw,
+    templateRefs,
+    repaint: before ? (role) => pictureColorChanges(before, spec, role) : undefined
   });
-  return { costUsd: result.costUsd, warnings: result.warnings, pages: result.aiPages };
+  return { costUsd: result.costUsd, warnings: result.warnings, pages: [...recolored, ...result.aiPages] };
 }

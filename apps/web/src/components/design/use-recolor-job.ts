@@ -56,7 +56,7 @@ export function useRecolorJob({ accountId, ready, notify, onSaved }: RecolorJobO
       try {
         const { job: started } = await recolorAccountDesign(accountId, colors);
         setJob(started);
-        if (started) notify("新しい色で描き始めました。このページを更新したり閉じたりしても続きます");
+        if (started) notify("色の変更を始めました。このページを更新したり閉じたりしても続きます");
         else {
           await onSaved();
           notify("新しい色のテンプレートを作成して適用しました。以降の投稿に反映されます");

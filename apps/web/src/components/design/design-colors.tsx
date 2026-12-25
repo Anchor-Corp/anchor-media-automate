@@ -118,13 +118,13 @@ export function DesignColors({ spec, pageCount, aiOn, disabled, onSave, renderPr
             <p className="warn-text small" style={{ margin: 0 }}>{adjusted.map((key) => COLOR_LABEL[key]).join("・")}の色は背景に対して読みにくいため、自動で読みやすい色に置き換わります。</p>
           ) : null}
           <p className="muted small" style={{ margin: 0 }}>
-            {aiOn ? `上は配色の目安です。保存すると、今の見本${pageCount}ページをAIが新しい色で描き直してから適用します(数分、1ページ約$0.08〜。このページを更新したり閉じたりしても続きます)。` : ""}
+            {aiOn ? `上は配色の目安です。見本${pageCount}ページの配置・文字・イラストはそのままで、色だけを変えます(AIの料金はかかりません)。明るい背景を暗くする場合(またはその逆)と、見本がまだないページは、AIが描きます(数分、1ページ約$0.08〜)。このページを閉じても続きます。` : ""}
             新しい色は別バージョンのテンプレートとして保存し、適用します。今のデザインはそのまま残るので、いつでも戻せます。作成済みの投稿の色は変わりません。
           </p>
           <div className="row gap-8">
             <button className="btn outline sm" disabled={saving} onClick={() => setDraft(null)}>キャンセル</button>
             <button className="btn primary sm" disabled={disabled || saving || !dirty} onClick={() => void save()}>
-              {saving ? <><Spinner />変更中…</> : aiOn ? "この色で描き直して適用" : "この色を適用"}
+              {saving ? <><Spinner />変更中…</> : "この色を適用"}
             </button>
           </div>
         </>
