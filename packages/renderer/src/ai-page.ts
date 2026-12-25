@@ -161,13 +161,19 @@ function numberPlacement(input: AiPagePromptInput): string {
   return `NUMBER PLACEMENT: put the big number on the ${side} side of the page, above the heading, in the same position, size and style on every numbered page, even if the template or the references place it differently. Size: each digit is about ${percent}% of the page height, never larger or smaller. Style: the same fill color, outline and shadow on every page, with no circle, badge or panel behind the number. Keep the heading and body aligned the same way on every page.`;
 }
 
+/** The colors the owner picked by hand. The attached pictures and the written guideline may still show or name the old ones. */
+function ownerPalette(theme: DesignSpec["theme"]): string {
+  return `COLORS (mandatory, chosen by the owner): page background ${theme.bg}; panels and cards ${theme.card}; body text ${theme.ink}; headings, numbers and frames ${theme.primary}; accents, pills and decoration ${theme.accent}; bands and dark panels ${theme.bar}. This palette overrides every color shown in the attached images or named in the summary and the guideline: where they use another color, repaint that area in the matching palette color. Keep skin, hair and the fixed character natural, and keep all text clearly readable on its background.`;
+}
+
 /** The prompt for one page picture. The style comes from the attached references; the copy is given exactly. */
 export function buildAiPagePrompt(input: AiPagePromptInput): string {
   const { spec, role } = input;
+  const ownerColors = spec.theme.ownerColors === true;
   const colors = [spec.theme.bg, spec.theme.card, spec.theme.primary, spec.theme.accent, spec.theme.bar].join(", ");
   const attached = [
     input.approvedTemplate
-      ? "The FIRST attached image is the APPROVED TEMPLATE PAGE: the owner already approved its design. Draw this page as the same design: keep its layout, frame, colors, typography, text effects, decoration, illustration style and character exactly, and change only the text to the copy below (and the picture to fit the new message). Its words are placeholder text: never reuse them. Do not redesign anything."
+      ? `The FIRST attached image is the APPROVED TEMPLATE PAGE: the owner already approved its design. Draw this page as the same design: keep its layout, frame, ${ownerColors ? "" : "colors, "}typography, text effects, decoration, illustration style and character exactly, and change only the text to the copy below (and the picture to fit the new message)${ownerColors ? " and the colors to the palette under COLORS" : ""}. Its words are placeholder text: never reuse them. Do not redesign anything.`
       : "",
     input.styleReferences > 0
       ? `${input.approvedTemplate ? "The next" : "The first"} ${input.styleReferences} attached image(s) are STYLE REFERENCES (the look to follow).`
@@ -179,6 +185,7 @@ export function buildAiPagePrompt(input: AiPagePromptInput): string {
     `You are an expert Japanese social-media art director. Draw ONE finished Instagram carousel page (page ${input.page} of ${input.total}), portrait 4:5, polished and professional, ready to post.`,
     attached.join(" "),
     `STYLE: follow the references' look closely: palette, heavy display type with outline/shadow treatments, surface texture, panels and frames, decoration density and composition. Palette hints (hex): ${colors}. ${input.summary ? `Design summary: ${input.summary}` : ""} ${input.guideline ? `Owner's guideline: ${input.guideline}` : ""}`.trim(),
+    ownerColors ? ownerPalette(spec.theme) : "",
     "NEVER copy the references' words, hashtags, account names, faces, emoji, characters, illustrations or logos: copy only the look.",
     ROLE_BRIEF[role],
     input.emoji ? "EMOJI: the copy contains emoji. Draw each one as a clear, colorful, native-style emoji right where it appears in the text, at about the size of the text. Do not add emoji that are not in the copy." : "",

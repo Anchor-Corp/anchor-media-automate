@@ -42,6 +42,36 @@ export function addTemplate(design: AccountDesign, input: NewTemplate, id: strin
   return { ...design, templates: [...design.templates, template], updatedAt: now };
 }
 
+const RECOLORED_NOTE = "配色を手動で変更したデザインです。元のデザイン: ";
+
+/**
+ * A copy of the live design in other colors, as a new template (the live design is not changed yet).
+ * Throws when there is no room for it, or for the backup of the current look that applying it will make:
+ * without that backup the old colors would be lost.
+ */
+export function addRecoloredTemplate(design: AccountDesign, spec: Record<string, unknown>, id: string, now: string): AccountDesign {
+  const active = design.templates.find((template) => template.id === design.activeTemplateId && sameSpec(template.spec, design.spec));
+  const source = active ?? design.templates.find((template) => sameSpec(template.spec, design.spec));
+  if (design.templates.length + (source ? 1 : 2) > MAX_DESIGN_TEMPLATES) throw new TemplateLimitError();
+  const suffix = " 色変更";
+  const base = (source?.name ?? "デザイン").replace(suffix, "");
+  const summary = design.summary.startsWith(RECOLORED_NOTE) ? design.summary : `${RECOLORED_NOTE}${design.summary}`;
+  const added = addTemplate(
+    design,
+    {
+      name: `${base.slice(0, 40 - suffix.length)}${suffix}`,
+      spec,
+      summary: summary.slice(0, 1000),
+      guideline: source?.guideline || design.guideline,
+      referenceNote: source?.referenceNote || design.referenceNote,
+      creativity: source?.creativity
+    },
+    id,
+    now
+  );
+  return { ...added, templates: added.templates.map((template) => (template.id === id ? { ...template, recoloredFrom: source?.id ?? "live" } : template)) };
+}
+
 /** Snapshot the live design as a template, or null when there is no design yet. */
 export function snapshotLive(design: AccountDesign, name: string, id: string, now: string): AccountDesign | null {
   return design.spec ? addTemplate(design, { name, spec: design.spec }, id, now) : null;

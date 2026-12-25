@@ -1,8 +1,39 @@
-import { accountDesignSchema, addTemplate, applyTemplate, removeTemplate, renameTemplate, snapshotLive, updateTemplate, templateNotes, MAX_DESIGN_TEMPLATES } from "@ama/shared";
+import { accountDesignSchema, addRecoloredTemplate, addTemplate, applyTemplate, removeTemplate, renameTemplate, snapshotLive, updateTemplate, templateNotes, MAX_DESIGN_TEMPLATES } from "@ama/shared";
 import { describe, expect, it } from "vitest";
 
 const NOW = "2026-11-30T10:00:00.000Z";
 const live = () => accountDesignSchema.parse({ spec: { theme: { bg: "#ffffff" } }, summary: "live" });
+
+describe("addRecoloredTemplate", () => {
+  const pink = { theme: { bg: "#ffe0ee" } };
+
+  it("copies the design in use without changing it, and applying the copy keeps the old colors", () => {
+    const base = applyTemplate(addTemplate(live(), { name: "青", spec: { x: 1 }, guideline: "青系" }, "blue", NOW), "blue", "b0", NOW)!;
+    const next = addRecoloredTemplate(base, pink, "pink", NOW);
+    expect(next.spec).toEqual({ x: 1 });
+    expect(next.templates.at(-1)).toMatchObject({ id: "pink", name: "青 色変更", spec: pink, guideline: "青系", recoloredFrom: "blue" });
+    const applied = applyTemplate(next, "pink", "b1", NOW)!;
+    expect(applied.spec).toEqual(pink);
+    expect(applied.templates.find((template) => template.id === "blue")?.spec).toEqual({ x: 1 });
+  });
+
+  it("repaints from the live pictures when the design in use is not a saved template", () => {
+    expect(addRecoloredTemplate(live(), pink, "pink", NOW).templates[0]?.recoloredFrom).toBe("live");
+  });
+
+  it("does not pile up its name and note when colors are changed again", () => {
+    const once = applyTemplate(addRecoloredTemplate(live(), pink, "p1", NOW), "p1", "b", NOW)!;
+    const twice = addRecoloredTemplate(once, { x: 2 }, "p2", NOW).templates.at(-1)!;
+    expect(twice.name).toBe("デザイン 色変更");
+    expect(twice.summary).toBe(once.summary);
+  });
+
+  it("refuses when the current look could not be kept as well", () => {
+    let design = live();
+    for (let i = 0; i < MAX_DESIGN_TEMPLATES - 1; i++) design = addTemplate(design, { name: `t${i}`, spec: { i } }, `t${i}`, NOW);
+    expect(() => addRecoloredTemplate(design, pink, "pink", NOW)).toThrow();
+  });
+});
 
 describe("design templates", () => {
   it("adds a template without touching the live design or the input", () => {

@@ -18,6 +18,7 @@ import {
   type Guideline,
   type GuidelineUpsert,
   type Idea,
+  type IdeaEdit,
   type MemoryItem,
   type Post,
   type PostAsset,
@@ -45,6 +46,7 @@ import {
   listPosts,
   listReferences,
   patchIdea,
+  putIdeaContent,
   putAutoRun,
   putGuideline,
   regeneratePost,
@@ -121,6 +123,8 @@ interface WorkspaceValue {
   /** Creates content from an idea; resolves to the new post id (null on failure). */
   addDraftFromIdea: (idea: IdeaCandidate) => Promise<string | null>;
   rejectIdea: (ideaId: string, reason: string) => Promise<void>;
+  /** Saves an idea the owner rewrote by hand. */
+  editIdea: (ideaId: string, edit: IdeaEdit) => Promise<void>;
   generateIdeasFromApi: (input: IdeationInput) => Promise<IdeaCandidate[]>;
   saveGuidelineDetails: (accountId: string, body: GuidelineUpsert) => Promise<void>;
   addReference: (accountId: string, title: string, examplesText: string) => Promise<void>;
@@ -597,6 +601,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           return;
         }
         setIdeas((prev) => prev.map((i) => (i.id === ideaId ? { ...i, status: "rejected" } : i)));
+      },
+      editIdea: async (ideaId, edit) => {
+        const { item } = await putIdeaContent(ideaId, edit);
+        setIdeas((prev) => prev.map((i) => (i.id === ideaId ? item : i)));
       },
       generateIdeasFromApi: async ({ seedText, seedUrl, count = 3 }) => {
         const result = await runIdeation({

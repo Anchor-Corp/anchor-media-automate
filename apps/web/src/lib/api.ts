@@ -4,6 +4,7 @@ import type {
   Guideline,
   GuidelineUpsert,
   Idea,
+  IdeaEdit,
   InstagramConnectionStatus,
   ImageAsset,
   Job,
@@ -16,6 +17,7 @@ import type {
 } from "@ama/shared";
 
 import type { CanvaPush, SlideRole } from "@ama/shared";
+import type { ThemeColors } from "@ama/renderer/src/recolor";
 import type { DesignSpec } from "@ama/renderer/src/spec";
 
 const API_BASE_URL = "/api";
@@ -166,6 +168,11 @@ export async function patchIdea(
     method: "PATCH",
     body: JSON.stringify(body)
   });
+}
+
+/** Rewrite an idea by hand (only while it is still a proposal). */
+export async function putIdeaContent(ideaId: string, edit: IdeaEdit) {
+  return request<{ item: Idea; mode: string }>(`/ideas/${ideaId}/content`, { method: "PUT", body: JSON.stringify(edit) });
 }
 
 /** Hashtags are part of the caption text, so the legacy separate list is cleared on every save. */
@@ -345,6 +352,11 @@ export async function createDesignTemplate(accountId: string, body: { name: stri
 /** Make a template the live design (the look it replaces is kept as a template). */
 export async function applyDesignTemplate(accountId: string, templateId: string) {
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}/apply`, { method: "POST" });
+}
+
+/** Copy the live design in other colors as a new template (the live design changes once it is applied). */
+export async function recolorAccountDesign(accountId: string, colors: ThemeColors) {
+  return request<{ design: AccountDesignView; templateId: string }>(`/accounts/${accountId}/design/recolor`, { method: "POST", body: JSON.stringify(colors) });
 }
 
 export type DesignTemplateEdit = {

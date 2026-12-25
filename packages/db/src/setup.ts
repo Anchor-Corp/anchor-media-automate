@@ -25,6 +25,8 @@ const POST_COLUMN_MIGRATIONS = [
   "instagram_permalink TEXT"
 ] as const;
 
+const IDEA_COLUMN_MIGRATIONS = ["points_json TEXT NOT NULL DEFAULT '[]'"] as const;
+
 const INSTAGRAM_CONNECTION_COLUMN_MIGRATIONS = ["provider TEXT NOT NULL DEFAULT 'instagram_login'"] as const;
 
 async function main() {
@@ -59,6 +61,14 @@ async function main() {
   for (const column of ACCOUNT_COLUMN_MIGRATIONS) {
     try {
       await client.execute(`ALTER TABLE accounts ADD COLUMN ${column}`);
+    } catch (error) {
+      if (!(error instanceof Error) || !/duplicate column/i.test(error.message)) throw error;
+    }
+  }
+
+  for (const column of IDEA_COLUMN_MIGRATIONS) {
+    try {
+      await client.execute(`ALTER TABLE ideas ADD COLUMN ${column}`);
     } catch (error) {
       if (!(error instanceof Error) || !/duplicate column/i.test(error.message)) throw error;
     }

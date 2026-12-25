@@ -136,7 +136,7 @@ export interface Repository {
   createIdeas(ideas: Omit<Idea, "id" | "createdAt" | "updatedAt">[]): Promise<Idea[]>;
   updateIdea(
     ideaId: string,
-    fields: Partial<Pick<Idea, "status" | "jobId" | "score" | "rationale">>
+    fields: IdeaUpdate
   ): Promise<Idea | null>;
 
   /** Insert Phase-1 seed if account acc_001 is missing. */
@@ -145,6 +145,9 @@ export interface Repository {
 
 const nowIso = () => new Date().toISOString();
 const id = (prefix: string) => `${prefix}_${crypto.randomUUID()}`;
+
+/** Fields of a stored idea that can change after it was proposed. */
+export type IdeaUpdate = Partial<Pick<Idea, "status" | "jobId" | "score" | "rationale" | "title" | "summary" | "hook" | "angle" | "points">>;
 
 function parseJsonArray(value: unknown): string[] {
   if (typeof value !== "string" || value.length === 0) return [];
@@ -536,7 +539,7 @@ class MockRepository implements Repository {
 
   async updateIdea(
     ideaId: string,
-    fields: Partial<Pick<Idea, "status" | "jobId" | "score" | "rationale">>
+    fields: IdeaUpdate
   ) {
     const idea = this.ideas.find((i) => i.id === ideaId);
     if (!idea) return null;
@@ -544,6 +547,11 @@ class MockRepository implements Repository {
     if (fields.jobId !== undefined) idea.jobId = fields.jobId;
     if (fields.score !== undefined) idea.score = fields.score;
     if (fields.rationale !== undefined) idea.rationale = fields.rationale;
+    if (fields.title !== undefined) idea.title = fields.title;
+    if (fields.summary !== undefined) idea.summary = fields.summary;
+    if (fields.hook !== undefined) idea.hook = fields.hook;
+    if (fields.angle !== undefined) idea.angle = fields.angle;
+    if (fields.points !== undefined) idea.points = [...fields.points];
     idea.updatedAt = nowIso();
     return idea;
   }
@@ -1265,7 +1273,7 @@ class TursoRepository implements Repository {
 
   async updateIdea(
     ideaId: string,
-    fields: Partial<Pick<Idea, "status" | "jobId" | "score" | "rationale">>
+    fields: IdeaUpdate
   ) {
     const result = await this.client.execute({
       sql: "SELECT * FROM ideas WHERE id = ?",
@@ -1275,13 +1283,20 @@ class TursoRepository implements Repository {
     if (!current) return null;
     const mapped = mapIdeaRow(current);
     await this.client.execute({
-      sql: `UPDATE ideas SET status = ?, job_id = ?, score = ?, rationale = ?, updated_at = ?
+      // points_json is only named when it changes, so status updates also work before the column was added (pnpm setup).
+      sql: `UPDATE ideas SET status = ?, job_id = ?, score = ?, rationale = ?, title = ?, summary = ?, hook = ?, angle = ?,
+              ${fields.points ? "points_json = ?, " : ""}updated_at = ?
             WHERE id = ?`,
       args: [
         fields.status ?? mapped.status,
         fields.jobId !== undefined ? fields.jobId : (mapped.jobId ?? null),
         fields.score !== undefined ? fields.score : (mapped.score ?? null),
         fields.rationale ?? mapped.rationale,
+        fields.title ?? mapped.title,
+        fields.summary ?? mapped.summary,
+        fields.hook ?? mapped.hook,
+        fields.angle ?? mapped.angle,
+        ...(fields.points ? [JSON.stringify(fields.points)] : []),
         nowIso(),
         ideaId
       ]
@@ -1584,6 +1599,7 @@ function mapIdeaRow(row: Record<string, unknown>): Idea {
     agentRunId: row.agent_run_id == null ? null : String(row.agent_run_id),
     score: row.score == null ? undefined : Number(row.score),
     rationale: String(row.rationale ?? ""),
+    points: parseJsonArray(row.points_json),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at)
   };

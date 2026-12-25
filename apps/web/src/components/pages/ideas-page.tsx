@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { Idea } from "@ama/shared";
+import { DEFAULT_STRUCTURE, type Idea, type IdeaEdit } from "@ama/shared";
 import { PageTopbar } from "../ui/page";
 import { Icon } from "../icon";
 import { useWorkspace } from "../workspace-context";
 import { slideDefs } from "../../lib/slides";
 import { Spinner } from "../ui/spinner";
+import { IdeaEditor } from "../idea-editor";
 
 const STATUS_LABEL: Record<Idea["status"], string> = {
   queued: "提案",
@@ -36,13 +37,18 @@ export function IdeasPage() {
     generateIdeasFromApi,
     addDraftFromIdea,
     rejectIdea,
+    editIdea,
     notify,
     apiReady
   } = useWorkspace();
-  const SLIDES = slideDefs(accounts.find((a) => a.id === activeAccountId)?.structure);
+  const structure = accounts.find((a) => a.id === activeAccountId)?.structure;
+  const SLIDES = slideDefs(structure);
+  const pointPages = SLIDES.filter((_, index) => (structure ?? DEFAULT_STRUCTURE)[index] === "point").map((slide) => slide.index);
   const [suggesting, setSuggesting] = useState(false);
   const [starting, setStarting] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  /** The idea being rewritten; choosing another one closes the editor. */
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
 
   const accountIdeas = useMemo(
@@ -90,11 +96,23 @@ export function IdeasPage() {
     }
   };
 
+  const saveEdit = async (idea: Idea, edit: IdeaEdit) => {
+    try {
+      await editIdea(idea.id, edit);
+      notify("企画を保存しました。この内容で投稿が作られます");
+      setEditingId(null);
+    } catch (error) {
+      notify(errorText(error));
+    }
+  };
+
   const referenceTitles = selected
     ? selected.referenceIds
         .map((id) => references.find((r) => r.id === id)?.title)
         .filter((title): title is string => Boolean(title))
     : [];
+
+  const pointTextOf = (page: number): string => selected?.points?.[pointPages.indexOf(page)] ?? "";
 
   return (
     <>
@@ -132,6 +150,7 @@ export function IdeasPage() {
                     onClick={() => {
                       selectIdea(idea.id);
                       setRejecting(false);
+                      setEditingId(null);
                     }}
                   >
                     <span className="stack gap-2">
@@ -150,26 +169,37 @@ export function IdeasPage() {
         </section>
 
         <aside className="pane detail-pane">
-          {selected ? (
+          {selected && editingId === selected.id ? (
+            <IdeaEditor key={selected.id} idea={selected} pointCount={pointPages.length} onSave={(edit) => saveEdit(selected, edit)} onCancel={() => setEditingId(null)} />
+          ) : selected ? (
             <>
               <div className="detail-scroll">
-                <span className="eyebrow">企画の詳細</span>
+                <div className="row gap-8" style={{ alignItems: "center", justifyContent: "space-between" }}>
+                  <span className="eyebrow">企画の詳細</span>
+                  {selected.status === "queued" ? (
+                    <button className="btn outline sm" disabled={!apiReady || starting} onClick={() => { setRejecting(false); setEditingId(selected.id); }}>
+                      編集
+                    </button>
+                  ) : null}
+                </div>
                 <h2 className="detail-title">{selected.title}</h2>
                 <hr />
                 <h4>この企画を提案した根拠</h4>
                 <p className="body-text">{selected.rationale || selected.summary}</p>
                 <ul className="bullets small">
                   <li>柱: {selected.pillar}</li>
+                  {selected.rationale && selected.summary ? <li>概要: {selected.summary}</li> : null}
                   <li>切り口: {selected.angle}</li>
                   <li>フック: {selected.hook}</li>
                 </ul>
                 <hr />
                 <h4>{SLIDES.length}枚の構成案</h4>
-                {/* MOCK: the deck outline is generated at creation time; this shows the template structure. */}
+                {/* The copy is written at creation time; this shows the page structure with the points the owner wrote. */}
                 <ol className="outline small">
                   {SLIDES.map((slide) => (
                     <li key={slide.index}>
                       {slide.index} {slide.role}
+                      {pointTextOf(slide.index) ? <span className="outline-note">{pointTextOf(slide.index)}</span> : null}
                     </li>
                   ))}
                 </ol>

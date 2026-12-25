@@ -27,7 +27,13 @@ const themeSchema = z.object({
   /** Text on the bar. */
   onBar: hex.default("#ffffff"),
   /** Other accent colors the account may use; each post picks one so posts do not all look alike. */
-  accentAlternates: z.array(hex).max(4).default([])
+  accentAlternates: z.array(hex).max(4).default([]),
+  /**
+   * The owner picked these colors by hand, so they win over the references and the guideline when a page is
+   * drawn by the image model. Optional without a default: a default would change the fingerprint of every
+   * stored page picture and have them all drawn again.
+   */
+  ownerColors: z.boolean().optional()
 });
 
 const typeSchema = z.object({

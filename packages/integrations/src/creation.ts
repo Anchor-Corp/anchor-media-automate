@@ -203,7 +203,7 @@ function mockSlides(structure: readonly SlideRole[], idea: Idea, job: Job | null
       point += 1;
       set("num", String(point));
       set("head", `ポイント${point}`);
-      set("body", `${idea.angle || idea.title}のポイント${point}。${idea.summary}`);
+      set("body", idea.points?.[point - 1]?.trim() || `${idea.angle || idea.title}のポイント${point}。${idea.summary}`);
     } else if (role === "pick") {
       set("label", job ? "求人" : "まとめ");
       set("head", job ? `${job.company} ${job.role}` : "今日から");
@@ -266,11 +266,25 @@ function submitDeckSchemaFor(structure: readonly SlideRole[]) {
 const getIdeaArgsSchema = z.object({ confirm: z.boolean().nullable() });
 const getJobArgsSchema = z.object({ jobId: z.string() });
 
-/** The user turn for the creation agent: the idea plus regenerate context. */
-export function buildCreationUserMessage(ideaId: string, input: CreationRunInput): string {
+/** The owner's own content for the point pages, one line per page that has any; null when nothing was written. */
+export function describeOwnerPoints(points: readonly string[], structure: readonly SlideRole[]): string | null {
+  const pages = structure.flatMap((role, index) => (role === "point" ? [index + 1] : []));
+  const lines = points.flatMap((point, index) => {
+    const text = point.trim();
+    if (text === "") return [];
+    const page = pages[index];
+    return [page === undefined ? `- (no page of its own: work it into the other points) ${text}` : `- point ${index + 1} (s${page}_head, s${page}_body): ${text}`];
+  });
+  if (lines.length === 0) return null;
+  return `The owner wrote what these point pages must say. Build each page from its text: keep its facts, numbers, examples and claims, shorten the wording to fit the limits, and never replace it with a more general statement. Write the other point pages yourself without repeating these.\n${lines.join("\n")}`;
+}
+
+/** The user turn for the creation agent: the idea, the owner's points, plus regenerate context. */
+export function buildCreationUserMessage(ideaId: string, input: CreationRunInput, points: readonly string[] = []): string {
   return [
     `ideaId: ${ideaId}`,
     `Build the ${(input.structure ?? DEFAULT_STRUCTURE).length}-slide deck for this idea, then call submit_deck. Pages:\n${describeStructure(input.structure ?? DEFAULT_STRUCTURE, input.density)}`,
+    describeOwnerPoints(points, input.structure ?? DEFAULT_STRUCTURE),
     input.feedback ? `Operator feedback to apply:\n${input.feedback}` : null,
     input.previousDeck ? `Previous deck (improve, do not repeat verbatim):\n${JSON.stringify(input.previousDeck)}` : null
   ]
@@ -400,7 +414,7 @@ Required workflow:
           : { isFinalOutput: false, isInterrupted: undefined }
     });
 
-    const userMessage = buildCreationUserMessage(idea.id, input);
+    const userMessage = buildCreationUserMessage(idea.id, input, idea.points);
 
     let outcome: unknown;
     try {

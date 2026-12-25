@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS ideas (
   agent_run_id TEXT,
   score REAL,
   rationale TEXT NOT NULL DEFAULT '',
+  points_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );

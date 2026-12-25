@@ -81,7 +81,9 @@ Starter seed may include a wakaru-inspired `slide_pattern` + hook patterns; oper
 `queued` → `selected` → `used` (after draft created)  
 or `rejected` (feeds memory)
 
-Each idea includes: title, summary, pillar, topic_key, hook, angle, reference_ids, optional job_id, rationale.
+Each idea includes: title, summary, pillar, topic_key, hook, angle, reference_ids, optional job_id, rationale, points.
+
+While an idea is `queued` the owner can rewrite its title, hook, angle, summary and `points` (`PUT /ideas/:id/content`). `points[n]` is what the n-th point page must say; the creation agent builds that page from it and writes the blank ones itself. Stored in `ideas.points_json` (existing databases: run `pnpm --filter @ama/db setup:turso` once).
 
 ## API (planned)
 
