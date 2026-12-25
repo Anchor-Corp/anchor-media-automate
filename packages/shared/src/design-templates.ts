@@ -49,28 +49,47 @@ export function appliedTemplate(design: AccountDesign): DesignTemplate | undefin
   return design.templates.find((template) => template.id === design.activeTemplateId && sameSpec(template.spec, design.spec));
 }
 
-/**
- * The live design in other colors, together with the template in use; no template is added and the others stay.
- * `repainted`: the template's sample pages were drawn again too, so its Canva design (old colors) is let go.
- */
-export function recolorLive(design: AccountDesign, spec: Record<string, unknown>, repainted: boolean, now: string): AccountDesign {
-  const applied = appliedTemplate(design);
-  const summary = (design.summary.startsWith(RECOLORED_NOTE) ? design.summary : `${RECOLORED_NOTE}${design.summary}`).slice(0, 1000);
-  const recolored = (template: DesignTemplate): DesignTemplate => ({
-    ...template,
-    spec,
-    summary,
-    structure: design.structure,
-    recoloredFrom: undefined,
-    canva: repainted ? undefined : template.canva
-  });
-  return {
-    ...design,
-    spec,
-    summary,
-    templates: design.templates.map((template) => (template.id === applied?.id ? recolored(template) : template)),
-    updatedAt: now
+const VERSION = /^(.*?)([\s_]*ver\.?\s*)(\d+)$/i;
+const sameName = (a: string, b: string): boolean => a.replace(/\s/g, "").toLowerCase() === b.replace(/\s/g, "").toLowerCase();
+
+/** The name of the next version of a template: 「A_ver 4」 -> 「A_ver 5」, 「A」 -> 「A ver2」, skipping names in use. */
+export function nextVersionName(name: string, taken: readonly string[]): string {
+  const match = VERSION.exec(name.trim());
+  const [base, label, from] = match ? [match[1]!, match[2]!, Number(match[3])] : [name.trim(), " ver", 1];
+  const versionName = (version: number): string => {
+    const suffix = `${label}${version}`;
+    return `${base.slice(0, Math.max(0, 40 - suffix.length))}${suffix}`;
   };
+  let version = from + 1;
+  while (taken.some((other) => sameName(other, versionName(version)))) version += 1;
+  return versionName(version);
+}
+
+/**
+ * The live design in other colors, saved as a new version of the template in use and put in use. The template it came
+ * from stays as it was; a live design that is no saved template is kept as one (`backupId`). Throws when there is no
+ * room for that, or the old colors would be lost.
+ */
+export function addRecoloredVersion(design: AccountDesign, spec: Record<string, unknown>, ids: { templateId: string; backupId: string }, now: string): AccountDesign {
+  const source = appliedTemplate(design);
+  const saved = design.templates.some((template) => sameSpec(template.spec, design.spec));
+  if (design.templates.length + (saved ? 1 : 2) > MAX_DESIGN_TEMPLATES) throw new TemplateLimitError();
+  const kept = backupLive(design, `適用前 ${now.slice(0, 10)}`, ids.backupId, now);
+  const summary = (design.summary.startsWith(RECOLORED_NOTE) ? design.summary : `${RECOLORED_NOTE}${design.summary}`).slice(0, 1000);
+  const added = addTemplate(
+    kept,
+    {
+      name: nextVersionName(source?.name ?? "デザイン", kept.templates.map((template) => template.name)),
+      spec,
+      summary,
+      guideline: source?.guideline || design.guideline,
+      referenceNote: source?.referenceNote || design.referenceNote,
+      creativity: source?.creativity
+    },
+    ids.templateId,
+    now
+  );
+  return { ...added, spec, summary, activeTemplateId: ids.templateId };
 }
 
 /** Snapshot the live design as a template, or null when there is no design yet. */

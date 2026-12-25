@@ -20,6 +20,7 @@ import { chatCostUsd } from "@ama/integrations";
 import { requestSpecPatch, resolvePostDesign } from "@ama/renderer";
 import { z } from "zod";
 import { runCanvaPush, type CanvaPushJob } from "../lib/canva-push";
+import { runRecolorJob, type RecolorJob } from "../lib/recolor-job";
 import { createCanva, createRepo, type Bindings } from "../lib/env";
 import { discardGeneratedImages, generateDeckImages } from "../lib/generate-images";
 import { renderPost } from "../lib/render";
@@ -136,12 +137,17 @@ export async function generatePost(
 export type GenerationJob =
   | { type: "generate"; postId: string; input: CreationRunInput; kind: "creation" | "regenerate"; onlyPage?: number }
   | { type: "render"; postId: string }
-  | CanvaPushJob;
+  | CanvaPushJob
+  | RecolorJob;
 
 /** Run one queued job. Never throws: failures land on the post. */
 export async function runGenerationJob(env: Bindings, job: GenerationJob): Promise<void> {
   if (job.type === "generate") {
     await generatePost(env, job.postId, job.input, job.kind, job.onlyPage);
+    return;
+  }
+  if (job.type === "recolor") {
+    await runRecolorJob(env, job);
     return;
   }
   if (job.type === "canva-push") {

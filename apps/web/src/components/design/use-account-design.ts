@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ThemeColors } from "@ama/renderer/src/recolor";
 import type { SlideRole } from "@ama/shared";
 import { useWorkspace } from "../workspace-context";
 import { NEW_TEMPLATE_ID, templateActivityOf } from "./template-activity";
 import { useCanvaRetry } from "./use-canva-retry";
+import { useRecolorJob } from "./use-recolor-job";
 import { MAX_SCREENSHOTS, toScreenshotWithPalette } from "../../lib/screenshots";
 import {
   addDesignReference,
@@ -14,7 +14,6 @@ import {
   applyDesignTemplate,
   createDesignTemplate,
   deleteDesignTemplate,
-  recolorAccountDesign,
   editDesignTemplate,
   type DesignTemplateEdit,
   aiSampleUrl,
@@ -55,8 +54,6 @@ export type AiSampleUrls = Readonly<Record<string, Readonly<Record<number, strin
 export type BackgroundUrls = Partial<Record<SlideRole, readonly string[]>>;
 
 /** 1-based numbers of every page of a structure. */
-/** Where the API keeps pages drawn in new colors until they are saved. */
-const RECOLOR_SCOPE = "recolor";
 const allPagesOf = (structure: readonly SlideRole[]): number[] => structure.map((_, index) => index + 1);
 
 /** Roles of a structure, once each and in order of first appearance. */
@@ -190,11 +187,11 @@ export function useAccountDesign(accountId: string) {
 
   /** Draw the sample pages of a scope with the image model (slow; about $0.08 a page). */
   const drawAiSamples = useCallback(
-    async (scope: string, pages?: number[], force = false, colors?: ThemeColors): Promise<boolean> => {
+    async (scope: string, pages?: number[], force = false): Promise<boolean> => {
       setBusy("ai-samples");
       setAiDrawing({ scope, pages: pages ?? [] });
       try {
-        const { items, costUsd, warnings, canvaPush } = await generateAiSamples(accountId, scope, pages, force, colors);
+        const { items, costUsd, warnings, canvaPush } = await generateAiSamples(accountId, scope, pages, force);
         setAiSampleEntries(items);
         setAiSampleRevision((revision) => revision + 1);
         // Pages that fail are only reported as warnings; with no page at all the drawing did not work.
@@ -216,20 +213,6 @@ export function useAccountDesign(accountId: string) {
     [accountId, notify, canva.refresh]
   );
 
-  /** Draw these pages of a scope; false (and said so) unless every one of them has a picture afterwards. */
-  const drawEveryPage = async (scope: string, pages: number[], colors?: ThemeColors): Promise<boolean> => {
-    if (!(await drawAiSamples(scope, pages, false, colors))) return false;
-    try {
-      const { items } = await listAiSamples(accountId);
-      const missing = pages.filter((page) => !items.some((item) => item.scope === scope && item.page === page));
-      if (missing.length === 0) return true;
-      notify(`${missing.join("・")}ページ目を描けなかったため、まだ適用していません。もう一度お試しください`);
-    } catch (error) {
-      notify(errorText(error, "描いたページを確認できませんでした"));
-    }
-    return false;
-  };
-
   const adopt = useCallback((next: AccountDesignView) => {
     setDesign(next);
     setGuideline(next.guideline);
@@ -250,6 +233,15 @@ export function useAccountDesign(accountId: string) {
       cancelled = true;
     };
   }, [accountId, apiReady, adopt, notify]);
+
+  const { refresh: refreshCanva } = canva;
+  const onRecolored = useCallback(async () => {
+    const { design: next } = await getAccountDesign(accountId);
+    adopt(next);
+    await loadAiSamples();
+    await refreshCanva().catch(() => undefined);
+  }, [accountId, adopt, loadAiSamples, refreshCanva]);
+  const recolor = useRecolorJob({ accountId, ready: apiReady, notify, onSaved: onRecolored });
 
   const run = useCallback(
     async (kind: Exclude<DesignBusy, null>, task: () => Promise<{ design: AccountDesignView }>, done: string, failed: string): Promise<AccountDesignView | null> => {
@@ -288,14 +280,15 @@ export function useAccountDesign(accountId: string) {
     structure,
     setStructure,
     // A Canva push runs on the server, so the owner can keep working here (or leave) while it goes on.
-    busy,
+    // A color change ends by replacing the design in use, so nothing else may change it until then.
+    busy: busy ?? (recolor.active ? "template" : null),
     canvaSending: canva.sending,
     /** The template whose pages the server is sending to Canva right now. */
     canvaSendingId: canva.sendingId,
     aiDrawing,
     applyingId,
     /** What is happening to each template right now (by template id; "new" is a template still being made). */
-    templateActivity: templateActivityOf({ templateTask, aiDrawing, applyingId, canvaSendingId: canva.sendingId, canvaWait: canva.wait }),
+    templateActivity: templateActivityOf({ templateTask, recolor: recolor.active ? recolor.job : null, aiDrawing, applyingId, canvaSendingId: canva.sendingId, canvaWait: canva.wait }),
     /** Derive the look from the screenshots + guideline. */
     analyze: async (screenshots: readonly string[], screenshotPages: readonly number[] = []) => {
       const next = await run("analyze", () => analyzeAccountDesign(accountId, { screenshots: [...screenshots], screenshotPages: [...screenshotPages], guideline, referenceNote }), "デザインを作成しました。以降の投稿に反映されます", "デザインを作成できませんでした");
@@ -424,28 +417,11 @@ export function useAccountDesign(accountId: string) {
     saveCharacter: async (character: CharacterSetting) =>
       (await run("character", () => saveAccountCharacter(accountId, character), "キャラクターを保存しました。以降の投稿に反映されます", "キャラクターを保存できませんでした")) !== null,
     applyTemplate,
-    /**
-     * Change the colors of the design in use and of its template; no other template changes. With the AI design mode on
-     * the pages are first drawn apart in the new colors, so a page that fails leaves everything as it was. Trying the
-     * same colors again draws only what is missing.
-     */
-    recolor: async (colors: ThemeColors): Promise<boolean> => {
-      if (!design) return false;
-      return onTemplate(design.activeTemplateId ?? "live", "色を変更中…", async () => {
-        if (design.aiMode.enabled && !(await drawEveryPage(RECOLOR_SCOPE, allPagesOf(design.structure), colors))) return false;
-        let warning: string | undefined;
-        const next = await run("template", async () => {
-          const result = await recolorAccountDesign(accountId, colors);
-          warning = result.warning;
-          return result;
-        }, "色を変更しました。以降の投稿に反映されます", "色を変更できませんでした");
-        if (!next) return false;
-        await loadAiSamples();
-        if (next.aiMode.enabled) await canva.refresh().catch(() => undefined);
-        if (warning) notify(`色を変更しましたが、Canvaに送れませんでした(${warning})`);
-        return true;
-      });
-    },
+    /** Save the design in use in other colors as a new version, put in use; the old one stays. The server does the work. */
+    recolor: recolor.start,
+    /** A color change that failed (nothing changed), until it is tried again or dismissed. */
+    failedRecolor: recolor.job?.state === "failed" ? recolor.job : null,
+    dismissRecolor: recolor.dismiss,
     /** Edit a template (name, guideline, number side) or derive its look again from the edited guideline. */
     editTemplate: async (templateId: string, edit: DesignTemplateEdit) =>
       (await onTemplate(templateId, edit.regenerate ? "作り直し中…" : "保存中…", () => run("template", () => editDesignTemplate(accountId, templateId, edit), edit.regenerate ? "ガイドラインに沿ってデザインを作り直しました" : "テンプレートを保存しました", "テンプレートを更新できませんでした"))) !== null,

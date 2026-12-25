@@ -1,5 +1,6 @@
 "use client";
 
+import type { ThemeColors } from "@ama/renderer/src/recolor";
 import { useState } from "react";
 import { imageAssetFileUrl } from "../../lib/api";
 import { Spinner } from "../ui/spinner";
@@ -79,6 +80,13 @@ export function DesignPage() {
                 いま使っているデザイン
                 {activeTemplate ? <span className="muted small"> — テンプレート「{activeTemplate.name}」を適用中</span> : null}
               </h3>
+              {state.failedRecolor ? (
+                <div className="row gap-8" role="alert" style={{ alignItems: "center", flexWrap: "wrap" }}>
+                  <span className="warn-text small">{state.failedRecolor.error ?? "色を変更できませんでした"}</span>
+                  <button className="btn primary sm" disabled={busy !== null || !apiReady} onClick={() => void state.recolor(state.failedRecolor?.colors as ThemeColors)}>同じ色でもう一度試す</button>
+                  <button className="btn outline sm" onClick={() => void state.dismissRecolor()}>閉じる</button>
+                </div>
+              ) : null}
               <DesignSummary key={`${activeAccountId}:${design.activeTemplateId}`} onRecolor={state.recolor} recolorDisabled={busy !== null || !apiReady} design={design} handle={handle} backgrounds={state.backgrounds} references={state.referenceUrls} character={character} aiSamples={liveAiSamplesFor(design, state.aiSamples)} onDrawAiSamples={() => state.drawAiSamples("live", samplePagesFor(design.structure, state.referenceUrls))} busy={busy === "ai-samples"} />
               {state.backgroundsEnabled && !design.aiMode.enabled ? (
                 <div className="row gap-8" style={{ alignItems: "center", flexWrap: "wrap" }}>

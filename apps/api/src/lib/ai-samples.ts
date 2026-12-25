@@ -1,6 +1,6 @@
 import type { Repository } from "@ama/db";
 import { designSpecSchema, ensureReadable, parseAiPageFile, recolorSpec, type ThemeColors } from "@ama/renderer";
-import { appliedTemplate, recolorLive, sampleFieldsFor, type Account, type AccountDesign, type AiPage, type SlideRole } from "@ama/shared";
+import { addRecoloredVersion, appliedTemplate, sampleFieldsFor, type Account, type AccountDesign, type AiPage, type SlideRole } from "@ama/shared";
 import { ensureAiPages, type TemplateRef } from "./ai-pages";
 import { LIVE_SCOPE, RECOLOR_SCOPE, sampleFolder } from "./sample-keys";
 
@@ -85,24 +85,20 @@ async function pagesToRepaint(bucket: R2Bucket, accountId: string, scope: string
   return loaded.filter((ref): ref is TemplateRef => ref !== null);
 }
 
-/** The design in the colors the owner picked, or null when its stored spec cannot be read. */
-export function recoloredDesign(design: AccountDesign, colors: ThemeColors, repainted: boolean, now: string): AccountDesign | null {
+/**
+ * The design with the colors the owner picked as a new template in use, or null when its stored spec cannot be read.
+ * Throws TemplateLimitError when there is no room for it.
+ */
+export function recoloredDesign(design: AccountDesign, colors: ThemeColors, ids: { templateId: string; backupId: string }, now: string): AccountDesign | null {
   const spec = designSpecSchema.safeParse(design.spec);
   // From the readable version of the design, which is what the owner saw while picking.
-  return spec.success ? recolorLive(design, recolorSpec(ensureReadable(spec.data), colors), repainted, now) : null;
+  return spec.success ? addRecoloredVersion(design, recolorSpec(ensureReadable(spec.data), colors), ids, now) : null;
 }
 
-/** Pages of the live design that have no picture in the new colors yet. */
-export async function missingRecolorPages(bucket: R2Bucket, account: Account): Promise<number[]> {
-  const drawn = new Set((await storedPictures(bucket, account.id, RECOLOR_SCOPE)).map((entry) => entry.page));
-  return (account.design?.structure ?? []).map((_, index) => index + 1).filter((page) => !drawn.has(page));
-}
-
-/** Put the pages drawn in the new colors in place of the ones of the live design and of the template in use. */
-export async function adoptRecolorPages(bucket: R2Bucket, account: Account): Promise<void> {
-  const applied = account.design ? appliedTemplate(account.design) : undefined;
-  if (applied) await copyAiSamples(bucket, account.id, RECOLOR_SCOPE, applied.id);
-  await copyAiSamples(bucket, account.id, RECOLOR_SCOPE, LIVE_SCOPE);
+/** Drop every picture of a scope but these (left from other colors, or from a try that failed). */
+export async function keepOnlyPictures(bucket: R2Bucket, accountId: string, scope: string, keys: ReadonlySet<string>): Promise<void> {
+  const stale = (await storedPictures(bucket, accountId, scope)).filter((entry) => !keys.has(entry.key)).map((entry) => entry.key);
+  if (stale.length > 0) await bucket.delete(stale);
 }
 
 /** The pictures of the first of these scopes that has any. */
@@ -130,9 +126,9 @@ export interface GenerateAiSamplesInput {
 }
 
 /** Draw the sample pages of a scope. Null when the template does not exist. */
-export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<{ costUsd: number; warnings: string[] } | null> {
+export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<{ costUsd: number; warnings: string[]; pages: AiPage[] } | null> {
   const { account, scope } = input;
-  const design = account.design && input.colors ? recoloredDesign(account.design, input.colors, true, new Date().toISOString()) : account.design;
+  const design = account.design && input.colors ? recoloredDesign(account.design, input.colors, { templateId: RECOLOR_SCOPE, backupId: "backup" }, new Date().toISOString()) : account.design;
   if (!design) return null;
   const ofLive = scope === LIVE_SCOPE || (scope === RECOLOR_SCOPE && input.colors !== undefined);
   const template = ofLive ? null : design.templates.find((item) => item.id === scope);
@@ -166,5 +162,5 @@ export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<
     onlyPages,
     templateRefs
   });
-  return { costUsd: result.costUsd, warnings: result.warnings };
+  return { costUsd: result.costUsd, warnings: result.warnings, pages: result.aiPages };
 }
