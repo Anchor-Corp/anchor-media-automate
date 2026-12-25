@@ -57,7 +57,7 @@ export const designTemplateSchema = z.object({
   referenceNote: z.string().max(500).default(""),
   creativity: z.enum(["replica", "faithful", "balanced", "bold"]).optional(),
   canva: templateCanvaSchema.optional(),
-  /** Made by changing the colors of another design: the sample scope (a template id or `live`) whose pictures its pages are repainted from. */
+  /** Older templates only, made by changing the colors of another design: the sample scope (a template id or `live`) whose pictures its pages are repainted from. */
   recoloredFrom: z.string().optional(),
   createdAt: z.string()
 });

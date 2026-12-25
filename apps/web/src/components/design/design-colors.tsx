@@ -51,6 +51,10 @@ interface DesignColorsProps {
   pageCount: number;
   aiOn: boolean;
   disabled: boolean;
+  /** The template that changes together with the design in use. */
+  templateName?: string;
+  /** That template has a Canva design, which is replaced. */
+  hasCanva?: boolean;
   /** Omitted: the colors are only shown. */
   onSave?: (colors: ThemeColors) => Promise<boolean>;
   /** Sample pages of a design, shown while colors are picked. */
@@ -58,7 +62,7 @@ interface DesignColorsProps {
 }
 
 /** The colors of the design in use, and the form that changes them. */
-export function DesignColors({ spec, pageCount, aiOn, disabled, onSave, renderPreview }: DesignColorsProps) {
+export function DesignColors({ spec, pageCount, aiOn, disabled, templateName, hasCanva = false, onSave, renderPreview }: DesignColorsProps) {
   const original = useMemo(() => draftOf(spec), [spec]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -119,7 +123,9 @@ export function DesignColors({ spec, pageCount, aiOn, disabled, onSave, renderPr
           ) : null}
           <p className="muted small" style={{ margin: 0 }}>
             {aiOn ? `上は配色の目安です。保存すると、今の見本${pageCount}ページをAIが新しい色で描き直してから適用します(数分、1ページ約$0.08〜)。` : ""}
-            今の色のデザインはテンプレートに残るので、いつでも戻せます。作成済みの投稿の色は変わりません。
+            {templateName ? `適用中の「${templateName}」だけが変わり、ほかのテンプレートはそのままです。` : ""}
+            今の色は残らないので、残したい場合は先に「新規作成」で今のデザインをテンプレートに保存してください。作成済みの投稿の色は変わりません。
+            {aiOn && hasCanva ? "Canvaで手直ししている場合は、先にテンプレートの「Canvaの最新版を取り込む」を押してください。Canvaには新しい色のデザインを送り直します。" : ""}
           </p>
           <div className="row gap-8">
             <button className="btn outline sm" disabled={saving} onClick={() => setDraft(null)}>キャンセル</button>

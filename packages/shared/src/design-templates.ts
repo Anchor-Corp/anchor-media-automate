@@ -44,32 +44,33 @@ export function addTemplate(design: AccountDesign, input: NewTemplate, id: strin
 
 const RECOLORED_NOTE = "配色を手動で変更したデザインです。元のデザイン: ";
 
+/** The template in use, while the live design still looks like it (a design derived again since then is no template's). */
+export function appliedTemplate(design: AccountDesign): DesignTemplate | undefined {
+  return design.templates.find((template) => template.id === design.activeTemplateId && sameSpec(template.spec, design.spec));
+}
+
 /**
- * A copy of the live design in other colors, as a new template (the live design is not changed yet).
- * Throws when there is no room for it, or for the backup of the current look that applying it will make:
- * without that backup the old colors would be lost.
+ * The live design in other colors, together with the template in use; no template is added and the others stay.
+ * `repainted`: the template's sample pages were drawn again too, so its Canva design (old colors) is let go.
  */
-export function addRecoloredTemplate(design: AccountDesign, spec: Record<string, unknown>, id: string, now: string): AccountDesign {
-  const active = design.templates.find((template) => template.id === design.activeTemplateId && sameSpec(template.spec, design.spec));
-  const source = active ?? design.templates.find((template) => sameSpec(template.spec, design.spec));
-  if (design.templates.length + (source ? 1 : 2) > MAX_DESIGN_TEMPLATES) throw new TemplateLimitError();
-  const suffix = " 色変更";
-  const base = (source?.name ?? "デザイン").replace(suffix, "");
-  const summary = design.summary.startsWith(RECOLORED_NOTE) ? design.summary : `${RECOLORED_NOTE}${design.summary}`;
-  const added = addTemplate(
-    design,
-    {
-      name: `${base.slice(0, 40 - suffix.length)}${suffix}`,
-      spec,
-      summary: summary.slice(0, 1000),
-      guideline: source?.guideline || design.guideline,
-      referenceNote: source?.referenceNote || design.referenceNote,
-      creativity: source?.creativity
-    },
-    id,
-    now
-  );
-  return { ...added, templates: added.templates.map((template) => (template.id === id ? { ...template, recoloredFrom: source?.id ?? "live" } : template)) };
+export function recolorLive(design: AccountDesign, spec: Record<string, unknown>, repainted: boolean, now: string): AccountDesign {
+  const applied = appliedTemplate(design);
+  const summary = (design.summary.startsWith(RECOLORED_NOTE) ? design.summary : `${RECOLORED_NOTE}${design.summary}`).slice(0, 1000);
+  const recolored = (template: DesignTemplate): DesignTemplate => ({
+    ...template,
+    spec,
+    summary,
+    structure: design.structure,
+    recoloredFrom: undefined,
+    canva: repainted ? undefined : template.canva
+  });
+  return {
+    ...design,
+    spec,
+    summary,
+    templates: design.templates.map((template) => (template.id === applied?.id ? recolored(template) : template)),
+    updatedAt: now
+  };
 }
 
 /** Snapshot the live design as a template, or null when there is no design yet. */

@@ -53,6 +53,13 @@ export async function clearCanvaPush(bucket: R2Bucket, accountId: string, templa
   await bucket.delete(pushKey(accountId, templateId));
 }
 
+/** The template's pages are being sent right now (a push waiting for Canva's AI allowance does not count). */
+export async function isPushingToCanva(bucket: R2Bucket, accountId: string, templateId: string): Promise<boolean> {
+  const push = await readPush(bucket, accountId, templateId);
+  const state = push ? canvaPushView(push, new Date()).state : null;
+  return state === "queued" || state === "sending";
+}
+
 async function sendJob(env: Bindings, job: CanvaPushJob, delaySeconds?: number): Promise<boolean> {
   if (!env.GENERATION_QUEUE) return false;
   await env.GENERATION_QUEUE.send(job, delaySeconds ? { delaySeconds } : undefined);
@@ -67,8 +74,7 @@ export async function startCanvaPush(env: Bindings, bucket: R2Bucket, accountId:
   const job: CanvaPushJob = { type: "canva-push", accountId, templateId, runId: crypto.randomUUID() };
   const previous = await readPush(bucket, accountId, templateId);
   // Two jobs converting the same pages would spend Canva's AI allowance twice. A waiting push may be sent now.
-  const seen = previous ? canvaPushView(previous, new Date()) : null;
-  if (seen && (seen.state === "queued" || seen.state === "sending")) throw new CanvaPushBusyError();
+  if (await isPushingToCanva(bucket, accountId, templateId)) throw new CanvaPushBusyError();
   await writePush(bucket, accountId, { templateId, runId: job.runId, state: "queued", done: previous?.done ?? 0, total });
   if (!(await sendJob(env, job))) await runCanvaPush(env, job);
   return readPush(bucket, accountId, templateId);

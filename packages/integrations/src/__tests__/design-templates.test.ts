@@ -1,37 +1,49 @@
-import { accountDesignSchema, addRecoloredTemplate, addTemplate, applyTemplate, removeTemplate, renameTemplate, snapshotLive, updateTemplate, templateNotes, MAX_DESIGN_TEMPLATES } from "@ama/shared";
+import { accountDesignSchema, addTemplate, applyTemplate, recolorLive, removeTemplate, renameTemplate, snapshotLive, updateTemplate, templateNotes, MAX_DESIGN_TEMPLATES } from "@ama/shared";
 import { describe, expect, it } from "vitest";
 
 const NOW = "2026-11-30T10:00:00.000Z";
 const live = () => accountDesignSchema.parse({ spec: { theme: { bg: "#ffffff" } }, summary: "live" });
 
-describe("addRecoloredTemplate", () => {
+describe("recolorLive", () => {
   const pink = { theme: { bg: "#ffe0ee" } };
+  const canva = { designId: "D1", editUrl: "https://www.canva.com/design/D1/edit", pages: [1], syncedAt: NOW };
+  const inUse = () => {
+    const two = addTemplate(addTemplate(live(), { name: "青", spec: { x: 1 }, guideline: "青系" }, "blue", NOW), { name: "緑", spec: { x: 2 } }, "green", NOW);
+    return updateTemplate(applyTemplate(two, "blue", "backup", NOW)!, "blue", { canva }, NOW)!;
+  };
 
-  it("copies the design in use without changing it, and applying the copy keeps the old colors", () => {
-    const base = applyTemplate(addTemplate(live(), { name: "青", spec: { x: 1 }, guideline: "青系" }, "blue", NOW), "blue", "b0", NOW)!;
-    const next = addRecoloredTemplate(base, pink, "pink", NOW);
-    expect(next.spec).toEqual({ x: 1 });
-    expect(next.templates.at(-1)).toMatchObject({ id: "pink", name: "青 色変更", spec: pink, guideline: "青系", recoloredFrom: "blue" });
-    const applied = applyTemplate(next, "pink", "b1", NOW)!;
-    expect(applied.spec).toEqual(pink);
-    expect(applied.templates.find((template) => template.id === "blue")?.spec).toEqual({ x: 1 });
+  it("changes the template in use and the live design, and nothing else", () => {
+    const before = inUse();
+    const next = recolorLive(before, pink, true, NOW);
+    expect(next.spec).toEqual(pink);
+    expect(next.activeTemplateId).toBe("blue");
+    expect(next.templates.map((template) => template.id)).toEqual(before.templates.map((template) => template.id));
+    expect(next.templates.find((template) => template.id === "blue")).toMatchObject({ name: "青", guideline: "青系", spec: pink });
+    expect(next.templates.filter((template) => template.id !== "blue")).toEqual(before.templates.filter((template) => template.id !== "blue"));
+    expect(before.spec).toEqual({ x: 1 });
   });
 
-  it("repaints from the live pictures when the design in use is not a saved template", () => {
-    expect(addRecoloredTemplate(live(), pink, "pink", NOW).templates[0]?.recoloredFrom).toBe("live");
+  it("lets go of the Canva design in the old colors only when the pages were repainted", () => {
+    const canvaOf = (repainted: boolean) => recolorLive(inUse(), pink, repainted, NOW).templates.find((template) => template.id === "blue")?.canva;
+    expect(canvaOf(true)).toBeUndefined();
+    expect(canvaOf(false)).toEqual(canva);
   });
 
-  it("does not pile up its name and note when colors are changed again", () => {
-    const once = applyTemplate(addRecoloredTemplate(live(), pink, "p1", NOW), "p1", "b", NOW)!;
-    const twice = addRecoloredTemplate(once, { x: 2 }, "p2", NOW).templates.at(-1)!;
-    expect(twice.name).toBe("デザイン 色変更");
+  it("leaves every template alone when the live design is not the applied template", () => {
+    const derivedAgain = { ...inUse(), spec: { x: 9 } };
+    const next = recolorLive(derivedAgain, pink, true, NOW);
+    expect(next.spec).toEqual(pink);
+    expect(next.templates).toEqual(derivedAgain.templates);
+  });
+
+  it("works on a full template list and does not pile up its note", () => {
+    let design = inUse();
+    while (design.templates.length < MAX_DESIGN_TEMPLATES) design = addTemplate(design, { name: "t", spec: { n: design.templates.length } }, `t${design.templates.length}`, NOW);
+    const once = recolorLive(design, pink, true, NOW);
+    const twice = recolorLive(once, { x: 3 }, true, NOW);
+    expect(twice.templates).toHaveLength(MAX_DESIGN_TEMPLATES);
     expect(twice.summary).toBe(once.summary);
-  });
-
-  it("refuses when the current look could not be kept as well", () => {
-    let design = live();
-    for (let i = 0; i < MAX_DESIGN_TEMPLATES - 1; i++) design = addTemplate(design, { name: `t${i}`, spec: { i } }, `t${i}`, NOW);
-    expect(() => addRecoloredTemplate(design, pink, "pink", NOW)).toThrow();
+    expect(twice.templates.find((template) => template.id === "blue")?.spec).toEqual({ x: 3 });
   });
 });
 
