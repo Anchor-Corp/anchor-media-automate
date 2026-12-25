@@ -5,6 +5,7 @@ import type { ThemeColors } from "@ama/renderer/src/recolor";
 import type { SlideRole } from "@ama/shared";
 import { useWorkspace } from "../workspace-context";
 import { NEW_TEMPLATE_ID, templateActivityOf } from "./template-activity";
+import { fetchDataUrl } from "./use-data-url";
 import { useCanvaRetry } from "./use-canva-retry";
 import { MAX_SCREENSHOTS, toScreenshotWithPalette } from "../../lib/screenshots";
 import {
@@ -128,14 +129,24 @@ export function useAccountDesign(accountId: string) {
     void loadBackgrounds();
   }, [loadBackgrounds]);
 
-  // Absolute urls: the sample pages are drawn inside sandboxed srcdoc frames.
-  const backgrounds = useMemo<BackgroundUrls>(() => {
-    const origin = typeof window === "undefined" ? "" : window.location.origin;
-    const byRole: Record<string, string[]> = {};
-    for (const { role, name } of backgroundEntries) {
-      byRole[role] = [...(byRole[role] ?? []), `${origin}${designBackgroundUrl(accountId, name)}`];
-    }
-    return byRole;
+  // Inlined: the sample pages are drawn inside sandboxed srcdoc frames, whose requests carry no login.
+  const [backgrounds, setBackgrounds] = useState<BackgroundUrls>({});
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(
+      backgroundEntries.map(async ({ role, name }) => {
+        const url = await fetchDataUrl(designBackgroundUrl(accountId, name)).catch(() => null);
+        return url ? [{ role, url }] : [];
+      })
+    ).then((loaded) => {
+      if (cancelled) return;
+      const byRole: Record<string, string[]> = {};
+      for (const { role, url } of loaded.flat()) byRole[role] = [...(byRole[role] ?? []), url];
+      setBackgrounds(byRole);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, backgroundEntries]);
 
   /** Generate the artwork of these roles one after another (the image API is rate limited). */

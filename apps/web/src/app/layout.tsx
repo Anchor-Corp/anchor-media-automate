@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AppShell } from "../components/app-shell";
+import { LoginGate } from "../components/login-gate";
 import { WorkspaceProvider } from "../components/workspace-context";
 import "./globals.css";
 
@@ -14,9 +15,11 @@ export default function RootLayout({
   return (
     <html lang="ja">
       <body>
-        <WorkspaceProvider>
-          <AppShell>{children}</AppShell>
-        </WorkspaceProvider>
+        <LoginGate>
+          <WorkspaceProvider>
+            <AppShell>{children}</AppShell>
+          </WorkspaceProvider>
+        </LoginGate>
       </body>
     </html>
   );

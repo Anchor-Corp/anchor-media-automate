@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NAV_SECTIONS, activeItemHref, sectionFor } from "../lib/nav";
+import { logOut } from "../lib/api";
 import { stageOf } from "../lib/post-stage";
 import { Icon } from "./icon";
 import { ModalHost } from "./modals/modal-host";
@@ -69,7 +70,7 @@ function AccountSwitcher() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { toast, posts, activeAccountId, openModal } = useWorkspace();
+  const { toast, posts, activeAccountId, openModal, notify } = useWorkspace();
   const [collapsed, setCollapsed] = useState(false);
   const section = sectionFor(pathname);
   const activeHref = activeItemHref(section, pathname);
@@ -125,9 +126,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Icon name="bell" size={22} />
             {reviewCount > 0 ? <span className="count-badge">{reviewCount}</span> : null}
           </Link>
-          <span className="avatar lg" aria-label="ログイン中のユーザー">
-            A
-          </span>
+          <button
+            className="rail-logout"
+            onClick={() =>
+              void logOut()
+                .then(() => window.location.reload())
+                .catch(() => notify("ログアウトできませんでした"))
+            }
+          >
+            ログアウト
+          </button>
         </div>
       </nav>
       {collapsed ? null : (

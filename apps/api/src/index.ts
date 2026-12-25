@@ -5,6 +5,7 @@ import type { Repository } from "@ama/db";
 import { agentRunRequestSchema } from "@ama/shared";
 import { createAgentRunner } from "@ama/integrations";
 import { z } from "zod";
+import { requireSession, sessionRoutes } from "./lib/auth";
 import { runDueAutoRuns } from "./lib/auto-run";
 import { failStalledGenerations } from "./lib/generation-sweep";
 import { publishDuePosts, refreshExpiringTokens } from "./lib/instagram-publish";
@@ -24,11 +25,8 @@ app.use("*", async (c, next) => {
   return cors({ origin })(c, next);
 });
 
-app.route("/", ideationRoutes);
-app.route("/", creationRoutes);
-app.route("/", imageRoutes);
-app.route("/", accountRoutes);
-app.route("/", instagramRoutes);
+// Open to anyone: the login itself and the health check. Everything registered after requireSession needs a login.
+app.route("/", sessionRoutes);
 
 app.get("/health", (c) => {
   return c.json({
@@ -44,6 +42,14 @@ app.get("/health", (c) => {
     }
   });
 });
+
+app.use("*", requireSession);
+
+app.route("/", ideationRoutes);
+app.route("/", creationRoutes);
+app.route("/", imageRoutes);
+app.route("/", accountRoutes);
+app.route("/", instagramRoutes);
 
 app.get("/jobs", async (c) => {
   const repo = createRepo(c.env);
