@@ -13,6 +13,7 @@ import {
 import type { AgentRun, IdeationRunRequest } from "@ama/shared";
 import {
   guidelineUpsertSchema,
+  ideaEditSchema,
   ideationRunRequestSchema,
   referenceCreateSchema
 } from "@ama/shared";
@@ -278,6 +279,17 @@ ideationRoutes.patch("/ideas/:id", async (c) => {
   }
 
   return c.json({ item, mode: repo.mode });
+});
+
+/** Rewrite an idea by hand before a post is made from it. */
+ideationRoutes.put("/ideas/:id/content", async (c) => {
+  const parsed = ideaEditSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "企画の内容を確認してください(タイトルは必須です)" }, 400);
+  const repo = createRepo(c.env);
+  const current = await repo.getIdea(c.req.param("id"));
+  if (!current) return c.json({ error: "Idea not found" }, 404);
+  if (current.status !== "queued") return c.json({ error: "編集できるのは「提案」の企画だけです" }, 409);
+  return c.json({ item: await repo.updateIdea(current.id, parsed.data), mode: repo.mode });
 });
 
 ideationRoutes.post("/ideation/run", async (c) => {

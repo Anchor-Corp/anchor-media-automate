@@ -1,4 +1,5 @@
 export * from "./spec";
+export * from "./recolor";
 export { renderSlideHtml, renderDeckHtml } from "./html";
 export * from "./nl";
 export * from "./pptx";

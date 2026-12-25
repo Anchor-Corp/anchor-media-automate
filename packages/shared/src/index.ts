@@ -218,10 +218,22 @@ export const ideaSchema = z.object({
   agentRunId: z.string().nullable().optional(),
   score: z.number().optional(),
   rationale: z.string(),
+  /** What each point page should say, in page order, written by the owner. Empty entries are left to the agent. */
+  points: z.array(z.string()).optional(),
   createdAt: z.string(),
   updatedAt: z.string()
 });
 export type Idea = z.infer<typeof ideaSchema>;
+
+/** The parts of an idea the owner can rewrite before a post is made from it. */
+export const ideaEditSchema = z.object({
+  title: z.string().trim().min(1).max(100),
+  hook: z.string().trim().max(200),
+  angle: z.string().trim().max(200),
+  summary: z.string().trim().max(1000),
+  points: z.array(z.string().trim().max(500)).max(10)
+});
+export type IdeaEdit = z.infer<typeof ideaEditSchema>;
 
 export const ideationRunRequestSchema = z.object({
   accountId: z.string(),

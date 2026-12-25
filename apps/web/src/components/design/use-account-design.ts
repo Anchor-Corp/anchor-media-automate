@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ThemeColors } from "@ama/renderer/src/recolor";
 import type { SlideRole } from "@ama/shared";
 import { useWorkspace } from "../workspace-context";
 import { NEW_TEMPLATE_ID, templateActivityOf } from "./template-activity";
@@ -13,6 +14,7 @@ import {
   applyDesignTemplate,
   createDesignTemplate,
   deleteDesignTemplate,
+  recolorAccountDesign,
   editDesignTemplate,
   type DesignTemplateEdit,
   aiSampleUrl,
@@ -76,6 +78,8 @@ export function useAccountDesign(accountId: string) {
   /** Which AI samples are being drawn (scope and pages; no pages = the default set) and which template is being applied. */
   const [aiDrawing, setAiDrawing] = useState<{ scope: string; pages: readonly number[] } | null>(null);
   const [applyingId, setApplyingId] = useState<string | null>(null);
+  /** A recolored copy whose pages could not all be drawn: trying the same colors again continues it instead of adding another copy. */
+  const unfinishedRecolor = useRef<{ key: string; templateId: string } | null>(null);
   /** A template being created (id "new"), saved, remade, deleted or read back from Canva, with what is happening. */
   const [templateTask, setTemplateTask] = useState<{ id: string; label: string } | null>(null);
   /** Run work on one template while its card shows what is happening. */
@@ -193,6 +197,8 @@ export function useAccountDesign(accountId: string) {
         const { items, costUsd, warnings, canvaPush } = await generateAiSamples(accountId, scope, pages, force);
         setAiSampleEntries(items);
         setAiSampleRevision((revision) => revision + 1);
+        // Pages that fail are only reported as warnings; with no page at all the drawing did not work.
+        if (!items.some((item) => item.scope === scope)) throw new Error(`AIサンプルを描けませんでした${warnings[0] ? `(${warnings[0]})` : ""}`);
         // A template's pages now go to Canva on the server: show that push.
         if (canvaPush) await canva.refresh().catch(() => undefined);
         const problems = warnings.filter((warning) => !warning.startsWith("Canva:")).length;
@@ -209,6 +215,20 @@ export function useAccountDesign(accountId: string) {
     },
     [accountId, notify, canva.refresh]
   );
+
+  /** Draw these pages of a template; false (and said so) unless every one of them has a picture afterwards. */
+  const drawEveryPage = async (templateId: string, pages: number[]): Promise<boolean> => {
+    if (!(await drawAiSamples(templateId, pages))) return false;
+    try {
+      const { items } = await listAiSamples(accountId);
+      const missing = pages.filter((page) => !items.some((item) => item.scope === templateId && item.page === page));
+      if (missing.length === 0) return true;
+      notify(`${missing.join("・")}ページ目を描けなかったため、まだ適用していません。もう一度お試しください`);
+    } catch (error) {
+      notify(errorText(error, "描いたページを確認できませんでした"));
+    }
+    return false;
+  };
 
   const adopt = useCallback((next: AccountDesignView) => {
     setDesign(next);
@@ -249,6 +269,15 @@ export function useAccountDesign(accountId: string) {
     },
     [accountId, adopt, notify, setAccountStructure]
   );
+
+  /** Make a template live. The look it replaces is kept as a template. */
+  const applyTemplate = async (templateId: string): Promise<boolean> => {
+    setApplyingId(templateId);
+    const next = await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした").finally(() => setApplyingId(null));
+    // The live design now shows the applied template's AI samples (the API moved them over).
+    if (next) await loadAiSamples();
+    return next !== null;
+  };
 
   return {
     design,
@@ -394,13 +423,34 @@ export function useAccountDesign(accountId: string) {
     /** Set or clear the account's fixed character. */
     saveCharacter: async (character: CharacterSetting) =>
       (await run("character", () => saveAccountCharacter(accountId, character), "キャラクターを保存しました。以降の投稿に反映されます", "キャラクターを保存できませんでした")) !== null,
-    /** Make a template live. The look it replaces is kept as a template. */
-    applyTemplate: async (templateId: string) => {
-      setApplyingId(templateId);
-      const next = await run("template", () => applyDesignTemplate(accountId, templateId), "テンプレートを適用しました。以降の投稿に反映されます", "テンプレートを適用できませんでした").finally(() => setApplyingId(null));
-      // The live design now shows the applied template's AI samples (the API moved them over).
-      if (next) await loadAiSamples();
-      return next !== null;
+    applyTemplate,
+    /**
+     * Change the colors of the design in use: a copy in the new colors becomes a template and is applied. With the
+     * AI design mode on its pages are repainted first, so posts never lose their approved pages in between; if that
+     * fails, the design in use stays as it was and the copy waits in the list.
+     */
+    recolor: async (colors: ThemeColors): Promise<boolean> => {
+      const key = JSON.stringify([design?.activeTemplateId ?? null, colors]);
+      const waiting = unfinishedRecolor.current;
+      let created = waiting?.key === key ? design?.templates.find((template) => template.id === waiting.templateId) : undefined;
+      let aiEnabled = design?.aiMode.enabled ?? false;
+      if (!created) {
+        let templateId: string | null = null;
+        const next = await onTemplate(NEW_TEMPLATE_ID, "色を変更中…", () => run("template", async () => {
+          const result = await recolorAccountDesign(accountId, colors);
+          templateId = result.templateId;
+          return result;
+        }, "色を変えたテンプレートを作成しました", "色を変更できませんでした"));
+        created = next?.templates.find((template) => template.id === templateId);
+        if (!next || !created) return false;
+        aiEnabled = next.aiMode.enabled;
+        // The server may have saved the design in use as a template first, which changes the active template.
+        unfinishedRecolor.current = { key: JSON.stringify([next.activeTemplateId ?? null, colors]), templateId: created.id };
+      }
+      if (aiEnabled && !(await drawEveryPage(created.id, allPagesOf(created.structure)))) return false;
+      if (!(await applyTemplate(created.id))) return false;
+      unfinishedRecolor.current = null;
+      return true;
     },
     /** Edit a template (name, guideline, number side) or derive its look again from the edited guideline. */
     editTemplate: async (templateId: string, edit: DesignTemplateEdit) =>

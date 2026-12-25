@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { renderSlideHtml, SLIDE_HEIGHT, SLIDE_WIDTH } from "@ama/renderer/src/html";
 import { textureDataUrl } from "@ama/renderer/src/texture";
+import type { ThemeColors } from "@ama/renderer/src/recolor";
 import type { DesignSpec } from "@ama/renderer/src/spec";
 import { varySpec } from "@ama/renderer/src/vary";
 import { sampleFieldsFor, type SlideRole } from "@ama/shared";
@@ -11,6 +12,7 @@ import type { AccountDesignView } from "../../lib/api";
 import { ROLE_LABEL } from "../../lib/slides";
 import { Spinner } from "../ui/spinner";
 import { AiSampleImage } from "./ai-sample-image";
+import { DesignColors } from "./design-colors";
 import type { BackgroundUrls, SavedReference } from "./use-account-design";
 
 /** The pages to show: cover, first point and closing page, plus every page a reference was assigned to. */
@@ -51,33 +53,6 @@ export function SlidePreview({ spec, index, handle, width, backgrounds, structur
   );
 }
 
-function Swatches({ spec }: { spec: DesignSpec }) {
-  const t = spec.theme;
-  const colors: Array<[string, string]> = [
-    ["背景", t.bg], ["カード", t.card], ["文字", t.ink], ["見出し", t.primary], ["アクセント", t.accent], ["帯", t.bar]
-  ];
-  return (
-    <div className="stack gap-8">
-      <div className="row gap-8" style={{ flexWrap: "wrap" }}>
-        {colors.map(([label, color]) => (
-          <span key={label} className="stack gap-2" style={{ alignItems: "center" }}>
-            <span style={{ width: 36, height: 36, borderRadius: 8, background: color, border: "1px solid rgba(0,0,0,.15)" }} title={color} />
-            <span className="muted small">{label}</span>
-          </span>
-        ))}
-      </div>
-      {t.accentAlternates.length > 0 ? (
-        <div className="row gap-8" style={{ alignItems: "center" }}>
-          <span className="muted small">投稿ごとに使うアクセント:</span>
-          {[t.accent, ...t.accentAlternates].map((color) => (
-            <span key={color} style={{ width: 22, height: 22, borderRadius: 11, background: color, border: "1px solid rgba(0,0,0,.15)" }} title={color} />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 const TEXTURE_LABEL: Record<DesignSpec["layout"]["texture"], string> = { none: "なし", linen: "麻布", paper: "紙", grain: "ざらつき" };
 const DEPTH_LABEL: Record<DesignSpec["type"]["depth"], string> = { none: "なし", shadow: "影", outline: "縁取り", extrude: "押し出し", layered: "縁取り+影" };
 
@@ -107,11 +82,15 @@ interface DesignSummaryProps {
   /** Pages the AI design mode drew for the live design (by page). Shown instead of the template-drawn previews while the mode is on. */
   aiSamples?: Readonly<Record<number, string>>;
   onDrawAiSamples?: () => Promise<boolean>;
+  /** Change the design's colors by hand. Omitted: the colors are only shown. */
+  onRecolor?: (colors: ThemeColors) => Promise<boolean>;
+  /** Other work on the design is running, so its colors cannot be saved now. */
+  recolorDisabled?: boolean;
   busy?: boolean;
 }
 
 /** The saved design at a glance: description, colors, key settings, page structure and sample pages. */
-export function DesignSummary({ design, handle, previewWidth = 220, backgrounds, references = [], character, aiSamples = {}, onDrawAiSamples, busy = false }: DesignSummaryProps) {
+export function DesignSummary({ design, handle, previewWidth = 220, backgrounds, references = [], character, aiSamples = {}, onDrawAiSamples, onRecolor, recolorDisabled = false, busy = false }: DesignSummaryProps) {
   const { spec, structure } = design;
   const samplePages = samplePagesFor(structure, references);
   const aiOn = design.aiMode.enabled;
@@ -124,7 +103,18 @@ export function DesignSummary({ design, handle, previewWidth = 220, backgrounds,
         </p>
         {design.analysisCostUsd > 0 ? <p className="muted small" style={{ margin: 0 }}>作成コスト ${design.analysisCostUsd.toFixed(3)}</p> : null}
       </div>
-      <Swatches spec={spec} />
+      <DesignColors
+        spec={spec}
+        pageCount={structure.length}
+        aiOn={aiOn}
+        disabled={recolorDisabled}
+        onSave={design.hasDesign ? onRecolor : undefined}
+        renderPreview={(draft) =>
+          samplePagesFor(structure, []).map((page) => (
+            <SlidePreview key={page} spec={draft} index={page} handle={handle} width={140} backgrounds={backgrounds} structure={structure} character={character} />
+          ))
+        }
+      />
       <ul className="bullets small">
         <li>見出しの太さ: {spec.type.headWeight} / 本文: {spec.type.bodyWeight}</li>
         <li>角丸: {spec.layout.radius}px · 枠: {spec.layout.frame} · 装飾: {spec.layout.decor}</li>

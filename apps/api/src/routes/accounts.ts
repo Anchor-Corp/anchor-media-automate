@@ -9,12 +9,15 @@ import {
   normalizeStructure,
   requestDesignFromReferences,
   requestStructureFromReferences,
+  recolorSpec,
+  themeColorsSchema,
   unifyNumberPlacement
 } from "@ama/renderer";
 import type { Account, AccountDesign, TemplateEdit } from "@ama/shared";
 import {
   TemplateLimitError,
   accountDesignSchema,
+  addRecoloredTemplate,
   addTemplate,
   aiModeSchema,
   applyTemplate,
@@ -436,6 +439,31 @@ accountRoutes.post("/accounts/:id/design/templates", async (c) => {
   } catch (error) {
     if (error instanceof TemplateLimitError) return c.json({ error: error.message }, 409);
     return c.json({ error: error instanceof Error ? error.message : "Could not create the template" }, 502);
+  }
+});
+
+/**
+ * A copy of the live design in the colors the owner picked, as a new template. The live design keeps its
+ * colors until the copy is applied, which the page does once the copy's sample pages are drawn.
+ */
+accountRoutes.post("/accounts/:id/design/recolor", async (c) => {
+  const parsed = themeColorsSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "色の指定が正しくありません" }, 400);
+  const repo = createRepo(c.env);
+  const account = await repo.getAccount(c.req.param("id"));
+  if (!account) return c.json({ error: "Account not found" }, 404);
+  if (!account.design?.spec) return c.json({ error: "先にデザインを作成してください" }, 409);
+  const spec = designSpecSchema.safeParse(account.design.spec);
+  if (!spec.success) return c.json({ error: "保存されているデザインを読み取れませんでした" }, 409);
+  const templateId = crypto.randomUUID();
+  try {
+    // From the readable version of the design, which is what the owner saw while picking.
+    const next = addRecoloredTemplate(account.design, recolorSpec(ensureReadable(spec.data), parsed.data), templateId, new Date().toISOString());
+    const updated = await repo.updateAccountDesign(account.id, next);
+    return c.json({ design: designView(updated?.design), templateId }, 201);
+  } catch (error) {
+    if (error instanceof TemplateLimitError) return c.json({ error: error.message }, 409);
+    throw error;
   }
 });
 

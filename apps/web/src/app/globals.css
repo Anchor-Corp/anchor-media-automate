@@ -260,6 +260,7 @@ h4 { font-size: 13px; font-weight: 700; margin: 0 0 8px; }
 .bullets { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .bullets li::before { content: "・"; }
 ol.outline { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.outline-note { display: block; padding-left: 12px; color: var(--ink); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---------- controls ---------- */
 .btn {

@@ -1,7 +1,7 @@
 import type { Repository } from "@ama/db";
 import { designSpecSchema, ensureReadable, parseAiPageFile } from "@ama/renderer";
 import { sampleFieldsFor, type Account, type AiPage, type SlideRole } from "@ama/shared";
-import { ensureAiPages } from "./ai-pages";
+import { ensureAiPages, type TemplateRef } from "./ai-pages";
 import { LIVE_SCOPE, sampleFolder } from "./sample-keys";
 
 export { LIVE_SCOPE };
@@ -74,6 +74,17 @@ async function storedPictures(bucket: R2Bucket, accountId: string, scope: string
   });
 }
 
+/** The stored pictures of a scope, as the approved pages another set is drawn from. */
+async function pagesToRepaint(bucket: R2Bucket, accountId: string, scope: string): Promise<TemplateRef[]> {
+  const loaded = await Promise.all(
+    (await storedPictures(bucket, accountId, scope)).map(async ({ page, key, hash }): Promise<TemplateRef | null> => {
+      const object = await bucket.get(key);
+      return object ? { page, hash, bytes: new Uint8Array(await object.arrayBuffer()), contentType: object.httpMetadata?.contentType ?? "image/png" } : null;
+    })
+  );
+  return loaded.filter((ref): ref is TemplateRef => ref !== null);
+}
+
 export interface GenerateAiSamplesInput {
   repo: Repository;
   bucket: R2Bucket;
@@ -102,6 +113,10 @@ export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<
   const fields = sampleFieldsFor(structure, { dense: spec.layout.density === "dense", emoji: design.aiMode.emoji });
   const onlyPages = (input.pages ?? samplePagesOf(structure)).filter((page) => page >= 1 && page <= structure.length);
 
+  // A design in other colors is repainted from the pictures of the design it was copied from.
+  const drawnFrom = template ?? (spec.theme.ownerColors ? design.templates.find((item) => item.id === design.activeTemplateId) : undefined);
+  const templateRefs = drawnFrom?.recoloredFrom ? await pagesToRepaint(input.bucket, account.id, drawnFrom.recoloredFrom) : [];
+
   const result = await ensureAiPages({
     repo: input.repo,
     bucket: input.bucket,
@@ -113,7 +128,8 @@ export async function generateAiSamples(input: GenerateAiSamplesInput): Promise<
     spec,
     images: [],
     previous: input.force ? [] : await storedPictures(input.bucket, account.id, scope),
-    onlyPages
+    onlyPages,
+    templateRefs
   });
   return { costUsd: result.costUsd, warnings: result.warnings };
 }

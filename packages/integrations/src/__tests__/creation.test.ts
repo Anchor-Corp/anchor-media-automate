@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Guideline, Idea, Job } from "@ama/shared";
 import { fieldKeys, slideFieldsSchema } from "@ama/shared";
-import { MockCreationAgent, buildCreationUserMessage, creativeRules, expectedPostType, validateDeck } from "../creation";
+import { MockCreationAgent, buildCreationUserMessage, creativeRules, describeOwnerPoints, expectedPostType, validateDeck } from "../creation";
 
 const idea: Idea = {
   id: "idea_1",
@@ -251,6 +251,25 @@ describe("buildCreationUserMessage", () => {
   it("adds operator feedback and the previous deck when regenerating", () => {
     const message = buildCreationUserMessage(idea.id, { ...base, feedback: "もっと短く" });
     expect(message).toContain("もっと短く");
+  });
+});
+
+describe("the owner's points", () => {
+  const structure = ["cover", "empathy", "point", "point", "cta"] as const;
+
+  it("ties each written point to its page and leaves blank ones to the agent", () => {
+    const message = buildCreationUserMessage(idea.id, { ideaId: idea.id, accountId: idea.accountId, structure: [...structure] }, ["", "生活費6か月分を貯める"]);
+    expect(message).toContain("point 2 (s4_head, s4_body): 生活費6か月分を貯める");
+    expect(message).not.toContain("point 1 (");
+  });
+
+  it("keeps a point the deck has no page for", () => {
+    expect(describeOwnerPoints(["a", "b", "c"], structure)).toContain("no page of its own: work it into the other points) c");
+  });
+
+  it("says nothing when no point was written", () => {
+    expect(describeOwnerPoints([" ", ""], structure)).toBeNull();
+    expect(buildCreationUserMessage(idea.id, { ideaId: idea.id, accountId: idea.accountId })).not.toContain("The owner wrote");
   });
 });
 

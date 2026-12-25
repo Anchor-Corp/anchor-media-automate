@@ -99,7 +99,9 @@ export async function pushTemplateToCanva(input: PushToCanvaInput): Promise<Temp
   await clearCanvaProgress(bucket, account.id, templateId);
   const { designId, editUrl } = merged;
   const canva: TemplateCanva = { designId, editUrl, pages: plan.pages, syncedAt: input.now };
-  const next = updateTemplate(design, template.id, { canva }, input.now);
+  // Sending takes minutes: write onto the design as it is now, or a template applied meanwhile would be undone.
+  const latest = (await input.repo.getAccount(input.account.id))?.design ?? design;
+  const next = updateTemplate(latest, template.id, { canva }, input.now);
   if (next) await input.repo.updateAccountDesign(input.account.id, next);
   return canva;
 }
