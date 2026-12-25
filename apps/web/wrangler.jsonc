@@ -6,7 +6,7 @@
   "preview_urls": false,
   "routes": [
     {
-      "pattern": "anchor-media.anchor-ltd.tech",
+      "pattern": "anchor-media.tools.anchor-ltd.tech",
       "custom_domain": true
     }
   ],
