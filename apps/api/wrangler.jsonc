@@ -6,7 +6,7 @@
   "preview_urls": false,
   "routes": [
     {
-      "pattern": "anchor-media.anchor-ltd.tech/api/*",
+      "pattern": "anchor-media.tools.anchor-ltd.tech/api/*",
       "zone_name": "anchor-ltd.tech"
     }
   ],
@@ -33,6 +33,6 @@
     "crons": ["0 * * * *", "*/10 * * * *"]
   },
   "vars": {
-    "ALLOWED_ORIGIN": "https://anchor-media.anchor-ltd.tech"
+    "ALLOWED_ORIGIN": "https://anchor-media.tools.anchor-ltd.tech"
   }
 }
