@@ -9,7 +9,6 @@ import {
   normalizeStructure,
   requestDesignFromReferences,
   requestStructureFromReferences,
-  recolorSpec,
   themeColorsSchema,
   unifyNumberPlacement
 } from "@ama/renderer";
@@ -17,9 +16,9 @@ import type { Account, AccountDesign, TemplateEdit } from "@ama/shared";
 import {
   TemplateLimitError,
   accountDesignSchema,
-  addRecoloredTemplate,
   addTemplate,
   aiModeSchema,
+  appliedTemplate,
   applyTemplate,
   autoRunSettingsSchema,
   characterSchema,
@@ -31,7 +30,7 @@ import {
 } from "@ama/shared";
 import { z } from "zod";
 import { createCanva, createRepo, type Bindings } from "../lib/env";
-import { CanvaPushBusyError, clearCanvaPush, listCanvaPushes, startCanvaPush } from "../lib/canva-push";
+import { CanvaPushBusyError, clearCanvaPush, isPushingToCanva, listCanvaPushes, startCanvaPush } from "../lib/canva-push";
 import { finalizeTemplateFromCanva } from "../lib/canva-template";
 import {
   backgroundKey,
@@ -56,14 +55,21 @@ import {
 import { imageAssetKey } from "../lib/image-assets";
 import {
   LIVE_SCOPE,
+  RECOLOR_SCOPE,
+  adoptRecolorPages,
   copyAiSamples,
   deleteAiSamples,
   generateAiSamples,
   isSampleFileName,
   isSampleScope,
   listAiSamples,
+  missingRecolorPages,
+  recoloredDesign,
   sampleKey
 } from "../lib/ai-samples";
+
+/** A push that is running would link the template to a Canva design in the old colors when it ends. */
+const CANVA_BUSY_FOR_RECOLOR = "このテンプレートをCanvaに送信中です。終わってから色を変更してください";
 
 export const accountRoutes = new Hono<{ Bindings: Bindings }>();
 
@@ -443,8 +449,8 @@ accountRoutes.post("/accounts/:id/design/templates", async (c) => {
 });
 
 /**
- * A copy of the live design in the colors the owner picked, as a new template. The live design keeps its
- * colors until the copy is applied, which the page does once the copy's sample pages are drawn.
+ * Change the colors of the live design and of the template in use, in place. With the AI design mode on, every page must
+ * have been drawn in the new colors first (POST ai-samples with `colors`); those pictures then replace the old ones.
  */
 accountRoutes.post("/accounts/:id/design/recolor", async (c) => {
   const parsed = themeColorsSchema.safeParse(await c.req.json().catch(() => null));
@@ -453,18 +459,29 @@ accountRoutes.post("/accounts/:id/design/recolor", async (c) => {
   const account = await repo.getAccount(c.req.param("id"));
   if (!account) return c.json({ error: "Account not found" }, 404);
   if (!account.design?.spec) return c.json({ error: "先にデザインを作成してください" }, 409);
-  const spec = designSpecSchema.safeParse(account.design.spec);
-  if (!spec.success) return c.json({ error: "保存されているデザインを読み取れませんでした" }, 409);
-  const templateId = crypto.randomUUID();
-  try {
-    // From the readable version of the design, which is what the owner saw while picking.
-    const next = addRecoloredTemplate(account.design, recolorSpec(ensureReadable(spec.data), parsed.data), templateId, new Date().toISOString());
-    const updated = await repo.updateAccountDesign(account.id, next);
-    return c.json({ design: designView(updated?.design), templateId }, 201);
-  } catch (error) {
-    if (error instanceof TemplateLimitError) return c.json({ error: error.message }, 409);
-    throw error;
+  const bucket = c.env.IMAGE_ASSETS;
+  const repainted = account.design.aiMode.enabled && bucket !== undefined;
+  const next = recoloredDesign(account.design, parsed.data, repainted, new Date().toISOString());
+  if (!next) return c.json({ error: "保存されているデザインを読み取れませんでした" }, 409);
+  const applied = appliedTemplate(account.design);
+  if (repainted) {
+    if (applied && (await isPushingToCanva(bucket, account.id, applied.id))) return c.json({ error: CANVA_BUSY_FOR_RECOLOR }, 409);
+    const missing = await missingRecolorPages(bucket, account);
+    if (missing.length > 0) return c.json({ error: `${missing.join("・")}ページ目がまだ新しい色で描かれていません` }, 409);
+    // Pictures first: if saving fails after this, saving the same colors again finishes the change.
+    await adoptRecolorPages(bucket, account);
   }
+  const updated = await repo.updateAccountDesign(account.id, next);
+  let warning: string | undefined;
+  if (repainted) {
+    await deleteAiSamples(bucket, account.id, RECOLOR_SCOPE).catch((error: unknown) => console.error(`recolor cleanup ${account.id}: ${String(error)}`));
+    if (applied) {
+      await startCanvaPush(c.env, bucket, account.id, applied.id, next.structure.length).catch((error: unknown) => {
+        warning = `Canva: ${error instanceof Error ? error.message : "could not send the pages"}`;
+      });
+    }
+  }
+  return c.json({ design: designView(updated?.design), warning });
 });
 
 /** Run a change on the account's design and save it; 404 when the account or template does not exist. */
@@ -585,10 +602,13 @@ accountRoutes.get("/accounts/:id/design/ai-samples/:scope/:name", async (c) => {
   });
 });
 
-/** Draw the sample pages of the live design or of one template (slow: it calls the image model). Needs the AI design mode on. */
+/**
+ * Draw the sample pages of the live design or of one template (slow: it calls the image model). Needs the AI design mode on.
+ * With `colors`, the live design is drawn in those colors and kept apart until POST recolor saves them.
+ */
 accountRoutes.post("/accounts/:id/design/ai-samples", async (c) => {
   const parsed = z
-    .object({ scope: z.string().default(LIVE_SCOPE), pages: z.array(z.number().int().min(1).max(10)).max(10).optional(), force: z.boolean().optional() })
+    .object({ scope: z.string().default(LIVE_SCOPE), pages: z.array(z.number().int().min(1).max(10)).max(10).optional(), force: z.boolean().optional(), colors: themeColorsSchema.optional() })
     .safeParse(await c.req.json().catch(() => null));
   if (!parsed.success || !isSampleScope(parsed.data.scope)) return c.json({ error: "Invalid request" }, 400);
   const bucket = c.env.IMAGE_ASSETS;
@@ -597,16 +617,21 @@ accountRoutes.post("/accounts/:id/design/ai-samples", async (c) => {
   const account = await repo.getAccount(c.req.param("id"));
   if (!account) return c.json({ error: "Account not found" }, 404);
   if (!account.design?.aiMode.enabled) return c.json({ error: "先にAIデザインモードをオンにしてください" }, 409);
-  if (parsed.data.scope === LIVE_SCOPE && !account.design.spec) return c.json({ error: "先にデザインを作成してください" }, 409);
+  const { colors, pages, force } = parsed.data;
+  const scope = colors ? RECOLOR_SCOPE : parsed.data.scope;
+  if ((colors || scope === LIVE_SCOPE) && !account.design.spec) return c.json({ error: "先にデザインを作成してください" }, 409);
+  const applied = colors ? appliedTemplate(account.design) : undefined;
+  // Said before drawing, which costs money.
+  if (applied && (await isPushingToCanva(bucket, account.id, applied.id))) return c.json({ error: CANVA_BUSY_FOR_RECOLOR }, 409);
   try {
-    const result = await generateAiSamples({ repo, bucket, openAiApiKey: c.env.OPENAI_API_KEY, account, scope: parsed.data.scope, pages: parsed.data.pages, force: parsed.data.force });
+    const result = await generateAiSamples({ repo, bucket, openAiApiKey: c.env.OPENAI_API_KEY, account, scope, colors, pages, force });
     if (!result) return c.json({ error: "Template not found" }, 404);
     const withCost = { ...account.design, analysisCostUsd: account.design.analysisCostUsd + result.costUsd };
     await repo.updateAccountDesign(account.id, withCost);
     // A template's samples also go to Canva as one design, sent by the server (a failure there never loses the drawn pictures).
     const warnings = [...result.warnings];
     let canvaPush = null;
-    const template = account.design.templates.find((item) => item.id === parsed.data.scope);
+    const template = account.design.templates.find((item) => item.id === scope);
     if (template) {
       canvaPush = await startCanvaPush(c.env, bucket, account.id, template.id, template.structure.length).catch((error: unknown) => {
         warnings.push(`Canva: ${error instanceof Error ? error.message : "could not send the pages"}`);

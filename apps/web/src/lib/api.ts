@@ -299,11 +299,11 @@ export async function listAiSamples(accountId: string) {
 }
 
 /** Draw the sample pages of the live design (`scope: "live"`) or of one template. Slow: it calls the image model. */
-/** `force` draws again even when the pictures already show the current copy and look. */
-export async function generateAiSamples(accountId: string, scope: string, pages?: number[], force?: boolean) {
+/** `force` draws again even when the pictures already show the current copy and look. `colors` draws the live design in new colors, kept apart until they are saved. */
+export async function generateAiSamples(accountId: string, scope: string, pages?: number[], force?: boolean, colors?: ThemeColors) {
   return request<{ items: AiSample[]; costUsd: number; warnings: string[]; canvaPush?: CanvaPush | null }>(`/accounts/${accountId}/design/ai-samples`, {
     method: "POST",
-    body: JSON.stringify({ scope, pages, force })
+    body: JSON.stringify({ scope, pages, force, colors })
   });
 }
 
@@ -354,9 +354,9 @@ export async function applyDesignTemplate(accountId: string, templateId: string)
   return request<{ design: AccountDesignView }>(`/accounts/${accountId}/design/templates/${templateId}/apply`, { method: "POST" });
 }
 
-/** Copy the live design in other colors as a new template (the live design changes once it is applied). */
+/** Change the colors of the live design and of the template in use (with the AI design mode on, once every page is drawn in them). */
 export async function recolorAccountDesign(accountId: string, colors: ThemeColors) {
-  return request<{ design: AccountDesignView; templateId: string }>(`/accounts/${accountId}/design/recolor`, { method: "POST", body: JSON.stringify(colors) });
+  return request<{ design: AccountDesignView; warning?: string }>(`/accounts/${accountId}/design/recolor`, { method: "POST", body: JSON.stringify(colors) });
 }
 
 export type DesignTemplateEdit = {
