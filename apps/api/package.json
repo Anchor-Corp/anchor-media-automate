@@ -8,7 +8,8 @@
     "build": "wrangler deploy --dry-run",
     "cf:deploy": "wrangler deploy",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@ama/db": "workspace:*",
@@ -21,6 +22,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261011.1",
     "typescript": "^5.9.2",
+    "vitest": "^3.2.7",
     "wrangler": "^4.41.0"
   }
 }

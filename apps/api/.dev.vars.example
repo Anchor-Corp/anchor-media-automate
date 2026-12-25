@@ -7,3 +7,5 @@ CANVA_CLIENT_SECRET=
 CANVA_REFRESH_TOKEN=
 # Meta app > Instagram API with Instagram Login. Redirect URI to register: https://<host>/api/instagram/callback
 ALLOWED_ORIGIN=http://localhost:3000
+# Login password of the dashboard, 12+ characters
+APP_PASSWORD=

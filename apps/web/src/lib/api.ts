@@ -33,6 +33,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Sent on `window` when the API refuses a call because the login has expired. */
+export const SESSION_ENDED_EVENT = "ama:session-ended";
+
 function jsonOrNull(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -52,9 +55,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const text = await response.text();
+    if (response.status === 401) window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
     throw new ApiError(`${init?.method ?? "GET"} ${path} failed (${response.status}): ${text}`, response.status, jsonOrNull(text));
   }
   return (await response.json()) as T;
+}
+
+/** Resolves when logged in; rejects with status 401 when not. */
+export async function fetchSession(): Promise<void> {
+  await request<{ ok: boolean }>("/session");
+}
+
+export async function logIn(password: string): Promise<void> {
+  await request<{ ok: boolean }>("/session", { method: "POST", body: JSON.stringify({ password }) });
+}
+
+export async function logOut(): Promise<void> {
+  await request<{ ok: boolean }>("/session", { method: "DELETE" });
 }
 
 export async function fetchHealth() {
